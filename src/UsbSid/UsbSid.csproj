@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>SidPlayFpNet.UsbSid</PackageId>
+    <Description>USBSID-Pico for .NET 10. C64 playback, register streaming, onboard player and UF2 firmware tools.</Description>
+    <PackageLicenseFile>licenses/GPL-3.0.txt</PackageLicenseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Checks" />
+    <ProjectReference Include="../SidUsb/SidUsb.csproj" />
+    <ProjectReference Include="../SidPlayFp/SidPlayFp.csproj" />
+    <Compile Include="../SidPlayFp/Builders/Hardware/UsbSid*.cs" Link="%(Filename)%(Extension)" />
+    <None Include="../../licenses/GPL-3.0.txt;../../licenses/USBSID-EXCEPTION.txt" Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
+</Project>

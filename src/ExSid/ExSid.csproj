@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>SidPlayFpNet.ExSid</PackageId>
+    <Description>Managed exSID and exSID+ transport and builder for SidPlayFpNet.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Checks" />
+    <ProjectReference Include="../SidUsb/SidUsb.csproj" />
+    <ProjectReference Include="../SidPlayFp/SidPlayFp.csproj" />
+    <Compile Include="../SidPlayFp/Builders/Hardware/ExSid*.cs" Link="%(Filename)%(Extension)" />
+    <Compile Include="../SidPlayFp/Builders/Hardware/ExSid/**/*.cs" Link="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

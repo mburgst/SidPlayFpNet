@@ -1,0 +1,123 @@
+name: Build and verify
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  checks:
+    name: .NET 10 on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build SidPlayFpNet.slnx -c Release
+      - run: dotnet run --project tests/Checks --no-build -c Release
+      - name: Test WinUSB calling conventions without hardware
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          gcc -std=c11 -O2 -Wall -shared tools/winusb-test.c -o artifacts/winusb-test.dll
+          if ($LASTEXITCODE) { exit 1 }
+          dotnet run --project tests/Checks --no-build -c Release -- --winusb-test artifacts/winusb-test.dll
+      - run: dotnet pack SidPlayFpNet.slnx -c Release --no-build -o artifacts/packages
+      - name: Verify the five independent packages
+        shell: pwsh
+        run: ./tools/Test-Packages.ps1
+
+  upstream:
+    name: Original USB drivers with simulated devices
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: libsidplayfp/exsid-driver
+          ref: 3749d6a3c9d4a59b552c65f6385daa483cbfc23c
+          path: artifacts/ex
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /exSID*.h
+            /exSID.c
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: LouDnl/USBSID-Pico-driver
+          ref: b6d1ac056ace154ae3367096e14043abd0bd5acb
+          path: artifacts/us
+          persist-credentials: false
+          sparse-checkout: src
+      - name: Compile driver probes
+        run: |
+          gcc -std=gnu11 -O2 -pthread -Iartifacts/ex tools/exsid-usb-reference.c tools/exsid-usb-reference.threaded.c -o artifacts/exsid
+          g++ -std=c++17 -O2 -pthread -Itools/usbsid-test -Iartifacts/us/src tools/usbsid-usb-reference.cpp -o artifacts/usbsid
+          g++ -std=c++17 -O2 -pthread -DUSBSID_SID_STREAM -Itools/usbsid-test -Iartifacts/us/src tools/usbsid-extended-reference.cpp -o artifacts/extended
+      - name: Compare request and response bytes
+        run: |
+          dotnet build tests/Checks -c Release
+          test=tests/Checks/bin/Release/net10.0/Checks.dll
+          dotnet "$test" --exsid-usb artifacts/exsid
+          dotnet "$test" --usbsid-usb artifacts/usbsid
+          dotnet "$test" --usbsid-extended artifacts/extended
+
+  release:
+    name: Publish tagged GitHub release
+    needs: [checks, upstream]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify tag and build release files
+        run: |
+          version=$(dotnet msbuild src/SidPlayFp/SidPlayFp.csproj -getProperty:Version)
+          test "v$version" = "$GITHUB_REF_NAME"
+          test -f "docs/releases/$version.md"
+          dotnet pack SidPlayFpNet.slnx -c Release -o artifacts/packages -p:ContinuousIntegrationBuild=true
+          git archive --format=zip --prefix="SidPlayFpNet-$version/" -o "artifacts/packages/SidPlayFpNet-$version-source.zip" HEAD
+      - shell: pwsh
+        run: ./tools/Test-Packages.ps1
+      - name: Publish packages, source and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          flags=()
+          if [[ $version == *-* ]]; then flags+=(--prerelease); fi
+          (cd artifacts/packages && sha256sum *.nupkg *.zip > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
+            --title "SidPlayFpNet $version" --notes-file "docs/releases/$version.md" \
+            artifacts/packages/*.nupkg artifacts/packages/*.zip artifacts/packages/SHA256SUMS

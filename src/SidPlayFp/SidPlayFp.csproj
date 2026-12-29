@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>SidPlayFpNet.SidPlayFp</PackageId>
+    <Description>Managed C64 emulation and SID playback for .NET 10. Port of libsidplayfp.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Checks" />
+    <Compile Remove="Builders/Hardware/**/*.cs" />
+    <Compile Remove="Mus/MusPlayers.cs" />
+    <InternalsVisibleTo Include="ExSid" />
+    <InternalsVisibleTo Include="UsbSid" />
+    <ProjectReference Include="../ReSidFp/ReSidFp.csproj" />
+    <None Include="../../licenses/emu8950.txt" Pack="true" PackagePath="licenses/" />
+  </ItemGroup>
+</Project>

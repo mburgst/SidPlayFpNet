@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a playback, USB or compatibility problem
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Package and version or commit
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Operating system, architecture and .NET version
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      description: Include a small synthetic example, model, clock, sampling rate and starting delay. For hardware, add board and firmware revisions. Remove personal paths and serial numbers.
+    validations:
+      required: true
+  - type: textarea
+    id: difference
+    attributes:
+      label: Expected and actual result
+      description: For a reference mismatch include the upstream version and first differing event, sample or cycle. Do not upload copyrighted tunes, ROMs or firmware.
+    validations:
+      required: true

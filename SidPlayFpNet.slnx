@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="src/ReSidFp/ReSidFp.csproj" />
+  <Project Path="src/SidPlayFp/SidPlayFp.csproj" />
+  <Project Path="src/SidUsb/SidUsb.csproj" />
+  <Project Path="src/ExSid/ExSid.csproj" />
+  <Project Path="src/UsbSid/UsbSid.csproj" />
+  <Project Path="tests/Checks/Checks.csproj" />
+</Solution>

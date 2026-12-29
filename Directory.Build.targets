@@ -1,0 +1,3 @@
+<Project>
+  <!-- Independent of any parent solution, including native post-build targets. -->
+</Project>

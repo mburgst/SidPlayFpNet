@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/ReSidFp/ReSidFp.csproj" />
+    <ProjectReference Include="../../src/SidPlayFp/SidPlayFp.csproj" />
+    <ProjectReference Include="../../src/ExSid/ExSid.csproj" />
+    <ProjectReference Include="../../src/UsbSid/UsbSid.csproj" />
+  </ItemGroup>
+</Project>

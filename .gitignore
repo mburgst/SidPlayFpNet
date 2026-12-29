@@ -1,0 +1,21 @@
+bin/
+obj/
+artifacts/
+.vs/
+.idea/
+*.user
+*.nupkg
+*.snupkg
+*.sid
+*.rom
+*.mus
+*.str
+*.prg
+# Local 6510 guest programs are never part of a source release.
+src/SidPlayFp/Mus/MusPlayers.cs
+sidplayer1.a65
+sidplayer2.a65
+sidplayer1.bin
+sidplayer2.bin
+*.uf2
+*.o65

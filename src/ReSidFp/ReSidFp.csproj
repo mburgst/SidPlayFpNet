@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageId>SidPlayFpNet.ReSidFp</PackageId>
+    <Description>Managed MOS 6581 and CSG 8580 emulation for .NET 10. A port of the digital and analog audio paths of libresidfp with 16-bit PCM output.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Checks" />
+  </ItemGroup>
+</Project>
