@@ -283,6 +283,85 @@ dotnet run -c Release --project tests/Checks -- --hvsc artifacts/database-refere
     artifacts/stil-reference.exe "$hvsc"
 ```
 
+## Local HVSC audio comparisons
+
+The optional `--hvsc-audio` command streams a trusted local PSID/RSID collection
+through the managed player and a separate C++ test process. Compare each engine
+with its own upstream builder. The two builders produce different audio by design.
+No player package depends on the probe. Do not distribute local ROMs, tunes,
+test plans or journals with the source or packages.
+
+Build the pinned static libraries as for the player tests below. Set `sp` and
+`re` to those source directories. On Windows add `-static` to the link command.
+The protocol requires a little-endian host.
+
+```sh
+mkdir -p artifacts
+lite="$sp/src/builders/sidlite-builder"
+g++ -std=c++17 -O3 -Wall -Wextra -I"$re/src" -I"$sp/src" tools/hvsc-reference.cpp \
+    "$sp/src/.libs/libsidplayfp.a" "$lite/.libs/libsidplayfp-sidlite.a" \
+    "$sp/src/.libs/libsidplayfp.a" "$re/src/.libs/libresidfp.a" -o artifacts/hvsc-reference.exe
+dotnet build tests/Checks -c Release
+test=tests/Checks/bin/Release/net10.0/Checks.dll
+probe=artifacts/hvsc-reference.exe
+dotnet "$test" --hvsc-audio-checks "$probe"
+```
+
+The self-test uses generated programs and deliberately exercises failed loads.
+For a private run, point `hvsc` at the collection root. Supply KERNAL, BASIC and
+character ROM paths in this order for all runs that require firmware, including
+BASIC programs. Omit the entire `--roms` option for the built-in environment.
+
+```sh
+# Short startup test of each .sid file's default song.
+dotnet "$test" --hvsc-audio "$probe" "$hvsc" artifacts/startup \
+    --roms "$kernal" "$basic" "$chargen" --blocks 10 --workers 4
+
+# Three minutes of each of 20 files, spread deterministically over the collection.
+dotnet "$test" --hvsc-audio "$probe" "$hvsc" artifacts/long \
+    --roms "$kernal" "$basic" "$chargen" --seconds 180 --limit 20 --timeout 1800
+
+# Every subtune to its own catalogue duration. This can take days.
+dotnet "$test" --hvsc-audio "$probe" "$hvsc" artifacts/catalogue-audio \
+    --roms "$kernal" "$basic" "$chargen" --all-songs --songlengths --workers 4 --timeout 7200
+```
+
+* Both engines run by default. Use `--engine fp` or `--engine lite` to isolate one.
+  Each comparison starts a new player and builder with delay zero, 48 kHz stereo
+  and identical input bytes. Only the helper process and lookup tables persist.
+  The event budget defaults to 8000 per call (`--budget` accepts 1 through 12000).
+  Keep call boundaries identical because SIDLite updates depend on them.
+* Select one length mode. `--blocks` fixes the call count. `--seconds` defaults to
+  one second. `--songlengths` looks up the complete file fingerprint and the
+  selected song in `DOCUMENTS/Songlengths.md5`. Missing or zero lengths fail.
+  Timed tests finish the first complete block reaching the requested number of
+  frames. Use the actual frame count divided by 48000 for measured duration.
+* `--offset` and `--limit` select files in SHA-256 order of UTF-8 relative paths
+  with forward slashes. `--all-songs` expands each selected file. Alternatively,
+  pass a UTF-8 `--plan list.tsv` containing one relative path per line and an
+  optional tab followed by a one-based song number. Omitted or zero means the
+  start song. Blank lines and lines beginning with # are ignored. Duplicate
+  requests are removed before slicing a plan in input order.
+* Every block checks frame count, CIA1 timer A, 32 registers per SID, each raw
+  SID stream, any FM stream and both stereo channels. Samples are compared as
+  exact 16-bit integers. A mismatch records the first differing value or field.
+  `values` counts all checked sample values in matched cases, including the mix.
+  `silent` counts matches with a zero peak in the mix. Startup tests can cover
+  only the loader or silence. They cannot establish agreement later in a song.
+* `--workers` defaults to 2. `--timeout` sets a native watchdog per engine and
+  song in seconds (default 300). Create an empty `stop` file in the report
+  directory or press Ctrl+C to stop between comparisons. Remove the file before
+  resuming. Keep the report directory private. It contains `settings.json` and
+  an append-only `cases.jsonl` with relative paths, hashes and measurements.
+  No audio or tune data is saved. The latest record for each path, song request
+  and engine is authoritative. Only exact successes with the same input hash
+  are reused. Build, ROM, database or render-setting changes require a fresh
+  directory. An interrupted final record can be retried.
+* Exit 0 means every requested comparison passed, 1 indicates at least one
+  divergence, rejection, halt, timeout or error, and 2 signals an incomplete
+  run or configuration issue. For independent reproduction, select the failed
+  case in a one-line plan and use a new directory and one worker.
+
 ## SIDLite and FM comparisons
 
 The SIDLite probe covers both SID models, PAL and NTSC clocks, RealSID mode on

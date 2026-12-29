@@ -51,6 +51,8 @@ dotnet pack SidPlayFpNet.slnx -c Release --no-build -o artifacts/packages
 The check runner returns a nonzero exit code on failure. Tests generate their own inputs.
 The [optional comparison](docs/UPSTREAM.md) tests exact PCM, DAC, limiter and filter values
 against the pinned C++ code. A normal run uses the recorded output fingerprints.
+For long runs with your own collection, the [local HVSC audio comparison](docs/UPSTREAM.md#local-hvsc-audio-comparisons)
+checks each engine against C++ and can resume from a private journal.
 
 ## Play a SID file
 

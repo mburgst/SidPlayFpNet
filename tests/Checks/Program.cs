@@ -4,6 +4,22 @@ using Checks;
 using SidPlayFp;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["--hvsc-audio-checks", var probe])
+{
+    HvscAudioChecks.Run(probe);
+    Console.WriteLine("PASS HVSC audio comparison, deliberate mismatches, failed requests and resume");
+    return 0;
+}
+if (args is ["--hvsc-audio", ..])
+{
+    try { return HvscAudio.Run(args); }
+    catch (Exception ex) when (ex is IOException or ArgumentException or FormatException or OverflowException or
+        InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 2;
+    }
+}
 if (args is ["--usbsid-extended", var extended])
 {
     UsbSidExtendedReferenceChecks.Run(extended);
@@ -115,6 +131,7 @@ if (args is ["--devices", string cpu, string cia])
 }
 if (args is not ([] or ["--reference", _]))
 {
+    Console.Error.WriteLine("Local audio: Checks --hvsc-audio reference root report-dir [options] | --hvsc-audio-checks reference");
     Console.Error.WriteLine("USB: Checks [--usb | --exsid-usb exe | --usbsid-usb exe | --usbsid-extended exe | --winusb-test fixture.dll]");
     Console.Error.WriteLine("Usage: Checks [--reference exe | --controls exe | --info exe rom-directory | --hardware-reference exe | --player exe | --expansions exe | --mus exe | --programs exe kernal basic chars | --catalog formats-exe database-exe stil-exe | --hvsc database-exe stil-exe root | --devices cpu-exe cia-exe | --synthesis lite-exe opl-exe | --[lite-][rom-]library exe blocks [kernal basic chars] files...]");
     return 2;
