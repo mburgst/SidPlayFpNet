@@ -56,8 +56,19 @@ internal static class UsbSidFirmwareChecks
         var temp = Directory.CreateTempSubdirectory("SidPlayFpNet-UF2-");
         try
         {
-            TestCopy(temp.FullName, Rp2040, Pico);
-            TestCopy(temp.FullName, Rp2350, Pico2);
+            // macOS commonly places TMPDIR below /var, a link to /private/var.
+            // Resolve only the synthetic volume. The real writer must reject aliases.
+            string physical = PhysicalPath(temp);
+            if (physical != temp.FullName)
+            {
+                var test = UsbSidFirmware.Validate(Blocks(Rp2040));
+                File.WriteAllText(Path.Combine(physical, "INFO_UF2.TXT"), Pico);
+                Throws<IOException>(() => test.CopyToBootsel(temp.FullName, "RPI-RP2", true, _ => true));
+                Check(!File.Exists(Path.Combine(physical, "USBSID.UF2")));
+                File.Delete(Path.Combine(physical, "INFO_UF2.TXT"));
+            }
+            TestCopy(physical, Rp2040, Pico);
+            TestCopy(physical, Rp2350, Pico2);
         }
         finally
         {
@@ -66,6 +77,13 @@ internal static class UsbSidFirmwareChecks
             temp.Delete();
         }
         Console.WriteLine("USBSID-Pico firmware: synthetic UF2 validation and simulated BOOTSEL copies passed.");
+    }
+
+    private static string PhysicalPath(DirectoryInfo directory)
+    {
+        if (directory.Parent == null) return directory.FullName;
+        var path = new DirectoryInfo(Path.Combine(PhysicalPath(directory.Parent), directory.Name));
+        return path.ResolveLinkTarget(true)?.FullName ?? path.FullName;
     }
 
     private static void TestCopy(string root, uint family, string marker)
