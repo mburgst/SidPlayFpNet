@@ -28,6 +28,7 @@ internal sealed class OplDevice
     }
 
     internal long AccessTime => accessTime;
+    internal Span<short> Buffer => samples.AsSpan(0, count);
     internal OplModel Model => chip.Model;
     internal void BeginBlock() => count = 0;
 

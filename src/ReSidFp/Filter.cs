@@ -65,6 +65,41 @@ internal abstract class Filter
 
     internal void Input(short input) => external = input / 65535f;
 
+    internal void Transfer(NativeState state, int i, ref bool filterEnabled)
+    {
+        state.Field(400 + i * 4, ref vhp);
+        state.Field(408 + i * 4, ref vbp);
+        state.Field(416 + i * 4, ref vlp);
+        state.Field(424 + i * 4, ref external);
+        // State.h stores only the low byte, even though FC is an 11-bit register.
+        byte fc = (byte)Fc, volume = (byte)(modeVol & 15);
+        state.Field(432 + i, ref fc);
+        state.Field(434 + i, ref volume);
+        state.Field(436 + i, ref resFilt);
+        state.Flag(438 + i, ref filter1);
+        state.Flag(440 + i, ref filter2);
+        state.Flag(442 + i, ref filter3);
+        state.Flag(444 + i, ref filterExternal);
+        state.Flag(446 + i, ref voice3Off);
+        state.Flag(448 + i, ref highPass);
+        state.Flag(450 + i, ref bandPass);
+        state.Flag(452 + i, ref lowPass);
+        state.Flag(454 + i, ref enabled);
+        if (state.Reading)
+        {
+            NativeState.Require(volume <= 15 && external is >= -0.501f and <= 0.501f &&
+                (uint)vhp <= ushort.MaxValue && (uint)vbp <= ushort.MaxValue && (uint)vlp <= ushort.MaxValue);
+            if (i == 0) filterEnabled = enabled;
+            else NativeState.Require(filterEnabled == enabled);
+            Fc = fc;
+            WriteResFilt(resFilt);
+            WriteModeVol((byte)(volume | (lowPass ? 16 : 0) | (bandPass ? 32 : 0) |
+                (highPass ? 64 : 0) | (voice3Off ? 128 : 0)));
+        }
+        HighPassIntegrator.Transfer(state, i, 0);
+        BandPassIntegrator.Transfer(state, i, 1);
+    }
+
     internal void Enable(bool value)
     {
         enabled = value;

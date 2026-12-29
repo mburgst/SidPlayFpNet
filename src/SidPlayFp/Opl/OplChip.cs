@@ -82,6 +82,9 @@ public sealed partial class OplChip
         ConfigureConverter();
     }
 
+    /// <summary>Compatibility with emu8950 1.2.5. OPL_setQuality ignores its argument.</summary>
+    public void SetQuality(byte quality) { }
+
     private void ConfigureConverter()
     {
         inputStep = (uint)SampleRate * 72;
@@ -169,7 +172,7 @@ public sealed partial class OplChip
                 if ((data & 2) != 0) state.Timer2 = regs[3] << 4;
                 break;
             case >= 7 and <= 0x12:
-                adpcm?.Write(reg, data, regs);
+                adpcm?.Write(reg, data);
                 break;
             case >= 0x20 and < 0xa0 or >= 0xe0:
                 if (reg >= 0xe0 && (Model != OplModel.Ym3812 || (regs[1] & 32) == 0)) break;

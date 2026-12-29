@@ -41,7 +41,7 @@ int main()
             if (!(query >> song >> key)) return 2;
             if (op == 'M') std::cout << db.lengthMs(key.c_str(), song);
             else if (op == 'L') std::cout << db.length(key.c_str(), song);
-            else if (op == 'T' || op == 'S' || op == 'H')
+            else if (op == 'T' || op == 'S' || op == 'H' || op == 't' || op == 's')
             {
                 if (key.size() % 2 || key.size() > 2 * 66686) return 2;
                 std::vector<uint8_t> file;
@@ -49,9 +49,10 @@ int main()
                     file.push_back(static_cast<uint8_t>(std::stoul(key.substr(i, 2), nullptr, 16)));
                 SidTune tune(file.data(), static_cast<uint_least32_t>(file.size()));
                 if (!tune.getStatus()) return 3;
-                tune.selectSong(song);
-                if (op == 'T') std::cout << db.lengthMs(tune);
-                else if (op == 'S') std::cout << db.length(tune);
+                // Lower case requests retain the initial zero selection.
+                if (op != 't' && op != 's') tune.selectSong(song);
+                if (op == 'T' || op == 't') std::cout << db.lengthMs(tune);
+                else if (op == 'S' || op == 's') std::cout << db.length(tune);
                 else
                 {
                     char oldKey[SidTune::MD5_LENGTH + 1], newKey[SidTune::MD5_LENGTH + 1];

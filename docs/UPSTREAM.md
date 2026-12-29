@@ -3,6 +3,14 @@
 The exact native sources and their C# counterparts are recorded in [upstream.json](../upstream.json).
 A mapping identifies code to review. It does not claim that every feature in a file is complete.
 
+Run `./tools/Test-UpstreamMap.ps1 -LibSidPlayFp $sp -LibReSidFp $re` using
+local Git checkouts. The alpha.9 inventory covers 145 paths in libsidplayfp
+and 52 paths in libresidfp under their pinned `src/` trees. It checks both
+sides of each mapping and excludes seven documentation and license files.
+The two USB submodule entries are counted as integration points. Compiler
+macros, byte order helpers, arrays and catalogue MD5 are handled by .NET
+language or library features. The original guest images remain external.
+
 ## Managed checks
 
 Run `dotnet run --project tests/Checks -c Release`. The console runner checks behaviour and
@@ -36,10 +44,14 @@ the upstream scalar code. The C# SIMD and scalar paths also start at zero.
 | MUS and MUS/STR playback with both SID engines, raw and mixed PCM values | 395,496 |
 | BASIC-started PRG and P00 with both SID engines and local firmware, raw and mixed PCM values | 324,595 |
 | File loader cases including path handling, metadata, fingerprints, payload and 64 KiB memory | 293 |
-| Songlengths results in the synthetic catalogue suite | 60 |
+| Tune loader lifecycle commands | 111 |
+| Relocated o65 objects, including data and exports | 258 |
+| Memory and ROM bytes across eight banking configurations | 458,784 |
+| Additional FM converter and Y8950 reset trace bytes | 121,278 |
+| Songlengths results in the synthetic catalogue suite | 72 |
 | STIL and BUGlist queries in the synthetic catalogue suite | 621 |
-| Stateful player and builder commands | 377 |
-| PCM values in those sequences | 360,629 |
+| Stateful player and builder commands | 405 |
+| PCM values in those sequences | 377,205 |
 | MOS6510 debug output in the player test, bytes | 195,824 |
 | SidInfo results with ten optional local ROMs | 33 |
 | exSID and USBSID recording transport events | 116 |
@@ -62,6 +74,24 @@ sample-exact continuation after restoring on the same and on another managed ins
 The managed parser explicitly rejects data offsets inside a header and requires two actual
 payload bytes for the duplicate-load-address hint. Malformed files are tested on the managed
 side. The standard native suite only receives controlled synthetic inputs.
+
+## Native states
+
+The alpha.9 comparison uses .NET 10 on Windows x64 and the pinned C++ sources.
+Rebuild `tools/reference.cpp` before using `--reference`. Command K checks
+both chip models and all three sampling methods. Across six cases it compares
+69,232 state bytes and 8,998 subsequent PCM values. C++ and C# each consume
+the other implementation's state. Only padding and unused resampling fields
+are zeroed for the comparison. The supported native layout is little-endian
+x64 with a 616-byte header, plus two 16,384-byte histories for sinc sampling.
+Explicitly configure both filter curves, 6581 range and capacitors, clock
+and sampling parameters before saving in C++ to initialize its parameter fields.
+
+The native layout retains the receiving noise generator and narrows cutoff
+to eight bits. Native continuation is compared after the same restore on
+both sides. Managed snapshots preserve these fields. The standalone emu8950
+snapshot also uses managed state. Its raw C struct contains process pointers
+and is unsuitable for exchange as a file.
 
 ## USBSID-Pico extensions in alpha.8
 
@@ -128,7 +158,7 @@ For upgrades compare the two upstream gitlinks and their contents. For example,
 run `./tools/Compare-Upstream.ps1 -Library exsid-driver -Repository $ex -Target HEAD`
 and repeat with `-Library usbsid-driver -Repository $us`.
 
-## Player and builders in alpha.6
+## Player and builders
 
 Each controls script maintains a single native and a single managed machine.
 The binary response includes both software builders' names and credits, live
@@ -141,8 +171,9 @@ The scripts exercise four mute bits, filter routing, ten reSIDfp controls before
 and after loading, model overrides, fallback addresses, resetting, repeated
 configuration, disabling SIDs, switching builders, changing subtunes, the zero-X/Y
 patch and live mono/stereo changes. They include CPU halt and missing tune errors.
-The combined SHA-256 is
-`AE1B68F05217CD4D4B091C1963101070067256AB0EFFDA79A06EC3C2E9CF3369`.
+Alpha.9 adds FM-only playback and direct edits to the raw chip buffers before
+mixing. The combined SHA-256 is
+`6E6C9DA97B57DDC304D3F6FEBF6F6A8052F5AB876E332255BBDB84F8AB35D336`.
 An additional local CPU sweep compared 1,843,612 bytes of debug output for
 2,048 opcode and interrupt cases. It is separate from the player fingerprint.
 

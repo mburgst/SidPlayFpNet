@@ -5,7 +5,9 @@
 #include "sidmemory.h"
 #include <cstdint>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #ifdef _WIN32
 #include <fcntl.h>
@@ -47,11 +49,71 @@ static void field(const char* s)
     std::cout.write(s, n);
 }
 
-int main()
+static void selection(const SidTuneInfo* info)
+{
+    integer(info->currentSong());
+    integer(info->songSpeed());
+    integer(info->clockSpeed());
+}
+
+// Keep the same native object across errors, buffer reads, reloads and unloads.
+static void loader()
+{
+    SidTune tune(static_cast<const char*>(nullptr));
+    const char* extensions[] = { ".aux", nullptr };
+    std::string command;
+    while (std::getline(std::cin, command))
+    {
+        const auto path = command.substr(1);
+        if (command[0] == 'M')
+        {
+            std::ifstream input(path, std::ios::binary);
+            const std::vector<uint8_t> file(std::istreambuf_iterator<char>(input), {});
+            tune.read(file.data(), static_cast<uint_least32_t>(file.size()));
+        }
+        else
+        {
+            tune.setFileNameExtensions(command[0] == 'X' ? extensions : nullptr);
+            tune.load(path.empty() ? nullptr : path.c_str());
+        }
+        integer(tune.getStatus()); field(tune.statusString());
+        const auto* info = tune.getInfo();
+        integer(info != nullptr);
+        if (!info)
+        {
+            Memory mem;
+            integer(tune.selectSong(1)); integer(tune.placeSidTuneInC64mem(mem));
+            field(tune.createMD5New()); field(tune.createMD5());
+            continue;
+        }
+        selection(info);
+        field(info->dataFileName()); field(info->infoFileName());
+        field(tune.createMD5New()); selection(info);
+        field(tune.createMD5()); selection(info);
+        for (auto song : { 1u, 2u, 33u, 256u, 257u, 0u })
+        {
+            integer(tune.selectSong(song));
+            selection(tune.getInfo(song));
+            integer(info->songLength(song));
+        }
+        for (auto i : { 0u, 1u, 2u, 16u })
+        {
+            integer(info->sidChipBase(i)); integer(info->sidModel(i)); integer(info->sidPanning(i));
+            field(info->infoString(i)); field(info->commentString(i));
+        }
+    }
+}
+
+int main(int argc, char** argv)
 {
 #ifdef _WIN32
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
+    if (argc == 2 && std::strcmp(argv[1], "--loader") == 0)
+    {
+        loader();
+        return std::cout ? 0 : 2;
+    }
     std::string path;
     while (std::getline(std::cin, path))
     {

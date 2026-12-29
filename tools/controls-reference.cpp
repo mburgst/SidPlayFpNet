@@ -132,6 +132,21 @@ int main()
             number(count); pcm(mix.data(), count);
             break;
         }
+        case 'B':
+        {
+            if (!engine.installedOpl() || c < 0 || c > 127) return 6;
+            std::vector<short*> chips(engine.installedSIDs());
+            engine.buffers(chips.data());
+            short* fm = engine.oplBuffer();
+            pcm(fm, c);
+            for (int k = 0; k < c; ++k)
+            {
+                for (size_t chip = 0; chip < chips.size(); ++chip)
+                    chips[chip][k] = short(chip * 17 + k * 1222);
+                fm[k] = short(k * 765 - 32100);
+            }
+            break;
+        }
         case 'X':
         {
             const auto count = engine.mix(mix.data(), a);

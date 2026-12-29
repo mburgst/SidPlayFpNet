@@ -92,6 +92,16 @@ internal sealed class SincResampler : Resampler
     }
 
     public override int Output() => outputValue;
+    internal override void Transfer(NativeState state) => Transfer(state, 0);
+
+    internal void Transfer(NativeState state, int stage)
+    {
+        state.Field(588 + stage * 4, ref sampleIndex);
+        phase.Transfer(state, 596 + stage * 4);
+        state.Field(604 + stage * 4, ref outputValue);
+        if (state.Reading) NativeState.Require((uint)sampleIndex < RingSize);
+        state.History(stage, samples);
+    }
     public override int GetOutputCount(int cycles) => phase.Count(cycles);
 
     internal override SincResampler Copy()

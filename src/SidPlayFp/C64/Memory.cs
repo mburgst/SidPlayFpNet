@@ -9,13 +9,14 @@ internal sealed partial class C64Machine
 {
     private readonly byte[] ram = new byte[65536], color = new byte[1024];
     private readonly byte[] kernal = new byte[8192], basic = new byte[8192], chargen = new byte[4096];
+    private readonly byte[] basicTrap = new byte[3], basicSubtune = new byte[11];
     private readonly SidDevice?[] sidMap = new SidDevice?[128]; // 32-byte pages at $D000
     private byte direction, data = 0x3f, pins = 0x3f, portRead = 0x1f;
     private byte banks, latched;
     private long expires6, expires7;
     private uint seed = 3686734;
 
-    private void InitMemory(PlaybackOptions options)
+    internal void InitMemory(PlaybackOptions options)
     {
         direction = banks = latched = 0;
         pins = data = 0x3f;
@@ -32,7 +33,12 @@ internal sealed partial class C64Machine
         }
 
         SetKernal(options.KernalRom.Span);
-        SetBasic(options.BasicRom.Span);
+        if (options.BasicRom.IsEmpty)
+        {
+            basicTrap.CopyTo(basic, 0x7ae);
+            basicSubtune.CopyTo(basic, 0x1f53);
+        }
+        else SetBasic(options.BasicRom.Span);
         SetChargen(options.CharacterRom.Span);
 
         if (Chips.Length == 0) return;
@@ -47,17 +53,16 @@ internal sealed partial class C64Machine
         else rom.CopyTo(kernal);
     }
 
+    // romBank::set(nullptr) leaves the bytes in place. BASIC also saves the
+    // current two patches so that MMU reset can undo later driver changes.
     internal void SetBasic(ReadOnlySpan<byte> rom)
     {
-        if (rom.IsEmpty) Array.Clear(basic);
-        else rom.CopyTo(basic);
+        rom.CopyTo(basic);
+        basic.AsSpan(0x7ae, 3).CopyTo(basicTrap);
+        basic.AsSpan(0x1f53, 11).CopyTo(basicSubtune);
     }
 
-    internal void SetChargen(ReadOnlySpan<byte> rom)
-    {
-        if (rom.IsEmpty) Array.Clear(chargen);
-        else rom.CopyTo(chargen);
-    }
+    internal void SetChargen(ReadOnlySpan<byte> rom) => rom.CopyTo(chargen);
 
     // libsidplayfp's minimal interrupt and return stubs when no KERNAL is supplied.
     private void InitKernal()

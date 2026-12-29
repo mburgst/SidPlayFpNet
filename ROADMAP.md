@@ -9,7 +9,7 @@ the corresponding upstream version. A working player alone does not establish pa
 | Digital SID | Implemented | Retain register and waveform comparisons during C64 integration |
 | PSID / RSID | Parsing, execution and identification | Keep format, relocation, bank boundary and both HVSC fingerprint checks |
 | Analog SID | Implemented | Extend exact Windows x64 DAC, filter, limiter and PCM checks to additional runtimes and architectures |
-| Audio clocking | Implemented | Continue checking both clock overloads, all three sampling methods and managed snapshots. Native binary snapshot interchange is outside the current API |
+| Audio clocking | Implemented, including binary state exchange with libresidfp 1.3.1 on little-endian x64 | Recheck both clock overloads, all three sampling methods, managed snapshots and native layouts when changing ABI or version |
 | C64 | Implemented for SID playback | Keep half-cycle and bus tests for all five machine models, three CIA revisions and all 256 opcode bytes. Extend to longer independent traces and more firmware versions |
 | Tune execution | PSID, RSID, MUS/STR, PRG and PC64 programs, reset and reload | Expand firmware and repeat-load coverage. Recheck MUS players on each upstream update |
 | Formats and catalogues | MUS/STR, PRG/C64, P00–P99, Songlengths, STIL and BUGlist implemented | Recheck the file loader, guest RAM, legacy and whole-file fingerprints, durations and field lookups on subsequent HVSC editions |
@@ -17,7 +17,7 @@ the corresponding upstream version. A working player alone does not establish pa
 | Builders | Device locking, sharing, configuration, direct register handles and custom backends | Recheck construction order, ownership, reset and release on each upstream update |
 | Hardware support | Managed exSID / exSID+, USBSID-Pico CDC, register streams, uploads, board player, opt-in UF2 copy, WinUSB and injectable buses | Verify physical descriptors, PHI2 timing, jitter and stream sessions on real boards. Validate firmware updates on matching hardware |
 | Player API | Configuration, lifecycle, time, status, buffers, CPU debug, SidInfo and ROM detection | Extend diagnostics and failure tests with each upstream release. Keep testing the packages in separate .NET consumers |
-| Overall parity | Open | Audit remaining public contracts, native-only options, portability and distribution notices before the first stable release |
+| Overall parity | Reviewed against 3.3.0 and 1.3.1 in alpha.9 | Repeat the [source inventory and native comparisons](docs/UPSTREAM.md) with each update. Broaden long-running input coverage, hardware qualification and architecture testing before declaring a stable release |
 
 ## Integration goals
 

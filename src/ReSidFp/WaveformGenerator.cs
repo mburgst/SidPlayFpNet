@@ -87,6 +87,48 @@ internal sealed class WaveformGenerator
     public bool ReadTest() => _test;
     public bool ReadFollowingVoiceSync() => _nextVoice._sync;
 
+    internal bool Transfer(NativeState state, int i)
+    {
+        int j = i * 4;
+        state.Field(36 + j, ref _pw);
+        state.Field(48 + j, ref _shiftRegister);
+        state.Field(60 + j, ref _shiftLatch);
+        state.Field(72 + j, ref _ringMsbMask);
+        state.Field(84 + j, ref _noNoise);
+        state.Field(96 + j, ref _noiseOutput);
+        state.Field(108 + j, ref _noNoiseOrNoiseOutput);
+        state.Field(120 + j, ref _noPulse);
+        state.Field(132 + j, ref _pulseOutput);
+        state.Field(144 + j, ref _waveformOutput);
+        state.Field(156 + j, ref _accumulator);
+        state.Field(168 + j, ref _freq);
+        state.Field(180 + j, ref _triSawPipeline);
+        state.Field(192 + j, ref _osc3);
+        state.Field(204 + j, ref _shiftPipeline);
+        state.Field(216 + j, ref _shiftRegisterReset);
+        state.Field(228 + j, ref _floatingOutputTtl);
+        state.Flag(240 + i, ref _test);
+        state.Flag(243 + i, ref _sync);
+        state.Flag(246 + i, ref _testOrReset);
+        state.Flag(249 + i, ref _msbRising);
+        state.Flag(252 + i, ref _strongPS);
+        state.Flag(255 + i, ref _msbPulldown);
+        byte waveform = (byte)_waveform;
+        state.Field(258 + i, ref waveform);
+        if (state.Reading)
+        {
+            NativeState.Require(waveform < 16 && _pw < 4096 && _waveformOutput < 4096 &&
+                _triSawPipeline < 4096 && _osc3 < 4096 && _freq <= ushort.MaxValue &&
+                _shiftLatch <= 0x7fffff && _shiftRegister <= 0x7fffff &&
+                _shiftRegisterReset >= 0 && _floatingOutputTtl >= 0 &&
+                _noiseOutput < 4096 && _noNoiseOrNoiseOutput < 4096 &&
+                _accumulator <= 0xffffff && _shiftPipeline is >= 0 and <= 2);
+            _waveform = waveform;
+            SelectTables();
+        }
+        return _strongPS;
+    }
+
     public void WriteFreqLo(byte value) => _freq = (_freq & 0xff00) | value;
     public void WriteFreqHi(byte value) => _freq = ((uint)value << 8) | (_freq & 0xff);
     public void WritePwLo(byte value) => _pw = (_pw & 0xf00) | value;
@@ -105,16 +147,7 @@ internal sealed class WaveformGenerator
 
         if (_waveform != previousWaveform)
         {
-            _wave = _waveformModels[_waveform & 3];
-            _pulldown = (_waveform & 7) switch
-            {
-                3 => _pulldownModels[0],
-                4 when (_waveform & 8) != 0 => _pulldownModels[4],
-                5 => _pulldownModels[1],
-                6 => _pulldownModels[2],
-                7 => _pulldownModels[3],
-                _ => null
-            };
+            SelectTables();
 
             _noNoise = (_waveform & 8) != 0 ? 0 : 0xfffu;
             _noNoiseOrNoiseOutput = _noNoise | _noiseOutput;
@@ -140,6 +173,20 @@ internal sealed class WaveformGenerator
             // Releasing TEST completes the pending noise shift.
             ShiftPhase2(previousWaveform, _waveform);
         }
+    }
+
+    private void SelectTables()
+    {
+        _wave = _waveformModels[_waveform & 3];
+        _pulldown = (_waveform & 7) switch
+        {
+            3 => _pulldownModels[0],
+            4 when (_waveform & 8) != 0 => _pulldownModels[4],
+            5 => _pulldownModels[1],
+            6 => _pulldownModels[2],
+            7 => _pulldownModels[3],
+            _ => null
+        };
     }
 
     public void Reset()

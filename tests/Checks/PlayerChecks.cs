@@ -40,6 +40,8 @@ internal static class PlayerChecks
         second.Read([]);
         second.Read(pcm.AsSpan(0, 2));
         Reject<InvalidOperationException>(() => second.Play());
+        Reject<InvalidOperationException>(() => second.GetChipBuffer(0).Clear());
+        Reject<InvalidOperationException>(() => second.OplBuffer.Clear());
         Reject<ArgumentException>(() => second.Read(new short[1]));
         second.Read(pcm.AsSpan(2, 1024));
         second.Read(pcm.AsSpan(1026));
@@ -47,6 +49,16 @@ internal static class PlayerChecks
         Check(second.Clock == first.Clock);
         Check(first.Play(50000) == second.Play(SidPlayer.MaxEvents));
         Check(first.MixedSamples.SequenceEqual(second.MixedSamples));
+
+        using (var fmOnly = new SidPlayer(SidTune.Parse(PlayerFiles.Make(2, fm: true)),
+            options: new() { Engine = SidEngine.None, ForceOpl = true }))
+        {
+            Check(fmOnly.InstalledOpl && fmOnly.Play(9300) == 0);
+            Check(fmOnly.OplBuffer.Length > 0 && fmOnly.OplBuffer.SequenceEqual(fmOnly.MixedSamples));
+            fmOnly.OplBuffer[0] = 12345;
+            Span<short> edited = stackalloc short[1];
+            Check(fmOnly.Mix(edited, 1) == 1 && edited[0] == 12345);
+        }
 
         Reject<ArgumentOutOfRangeException>(() => new SidPlayer(tune, options: new() { PowerOnDelay = 65536 }));
         Reject<ArgumentOutOfRangeException>(() => new SidPlayer(tune, options: new() { SampleRate = 7999 }));

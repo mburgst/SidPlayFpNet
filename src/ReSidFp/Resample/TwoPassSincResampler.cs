@@ -28,6 +28,12 @@ internal sealed class TwoPassSincResampler : Resampler
 
     internal override Resampler Copy() => new TwoPassSincResampler(this);
 
+    internal override void Transfer(NativeState state)
+    {
+        first.Transfer(state, 0);
+        second.Transfer(state, 1);
+    }
+
     public override bool Input(int sample) => first.Input(sample) && second.Input(first.Output());
     public override int Output() => second.Output();
     public override int GetOutputCount(int cycles) => second.GetOutputCount(first.GetOutputCount(cycles));

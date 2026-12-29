@@ -24,6 +24,13 @@ internal sealed class ZeroOrderResampler(double clockFrequency, double samplingF
     public override int GetOutputCount(int cycles) => phase.Count(cycles);
     internal override Resampler Copy() => (ZeroOrderResampler)MemberwiseClone();
 
+    internal override void Transfer(NativeState state)
+    {
+        state.Field(572, ref cachedSample);
+        state.Field(576, ref outputValue);
+        phase.Transfer(state, 580);
+    }
+
     public override void Reset()
     {
         phase.Reset();

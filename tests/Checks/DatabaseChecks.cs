@@ -121,8 +121,18 @@ internal static class DatabaseChecks
         string hex = Convert.ToHexString(file);
         int[] ms = [2030, 62500, 2030, 123004];
         int[] seconds = [30, 123, 30, 64];
+        var loader = new SidTuneLoader();
+        if (!loader.Read(file)) throw new InvalidDataException(loader.StatusString);
+        const string noSong = "SID DATABASE ERROR: No song selected for retrieving song length.";
+        checks.Add(($"t 0 {hex}", "-1", $"{db.LengthMs(loader)}"));
+        Error(noSong);
+        checks.Add(($"s 0 {hex}", "-1", $"{db.Length(loader)}"));
+        Error(noSong);
         for (int song = 0; song <= 3; ++song)
         {
+            loader.SelectSong(song);
+            checks.Add(($"T {song} {hex}", $"{ms[song]}", $"{db.LengthMs(loader)}"));
+            checks.Add(($"S {song} {hex}", $"{seconds[song]}", $"{db.Length(loader)}"));
             checks.Add(($"H {song} {hex}", $"{OldKey} {NewKey}", $"{tune.CreateMd5(song)} {tune.CreateMd5New()}"));
             checks.Add(($"T {song} {hex}", $"{ms[song]}", $"{db.LengthMs(tune, song)}"));
             checks.Add(($"S {song} {hex}", $"{seconds[song]}", $"{db.Length(tune, song)}"));

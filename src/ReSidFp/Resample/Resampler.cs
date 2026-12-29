@@ -32,6 +32,7 @@ internal abstract class Resampler
     public abstract int Output();
     public abstract void Reset();
     internal abstract Resampler Copy();
+    internal abstract void Transfer(NativeState state);
 
     /// <summary>Exact number of outputs for the next input block, without advancing state.</summary>
     public abstract int GetOutputCount(int cycles);
@@ -73,5 +74,11 @@ internal abstract class Resampler
         }
 
         public void Reset() => offset = 0;
+
+        public void Transfer(NativeState state, int position)
+        {
+            state.Field(position, ref offset);
+            if (state.Reading) NativeState.Require((uint)offset < step);
+        }
     }
 }

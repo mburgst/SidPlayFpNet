@@ -16,6 +16,43 @@ internal static class OplChecks
         Check(OplModel.Ym3526, "54243C35DE57FA65E9C025456409052666A00DA353AFA0E90BFAE0CF8C7D03C0", exe);
         Check(OplModel.Ym3812, "95711B1921B1E3A729D6C6462F3883823F09FF32B762FDB19A0204BAAF747B14", exe);
         Check(OplModel.Y8950, "2F3224ACFB7C04AEFF93FE946B2901F87F9A49E29D5F13DE66C7E12449575BFD", exe);
+        Converter(exe);
+    }
+
+    private static void Converter(string? exe)
+    {
+        List<Op> script = [new('N', 2, 48000), new('Q', 255)];
+        // After re-selecting Y8950 the decoder level, address high bytes and
+        // delta low byte start at zero even though the OPL remembers them.
+        script.AddRange([new('C', 0), new('D', 0, 0, 51), new('W', 10, 1),
+            new('W', 12, 1), new('W', 16, 255), new('W', 18, 245), new('C', 0),
+            new('W', 9, 0), new('W', 11, 12), new('W', 17, 103),
+            new('W', 7, 0x90), new('A', 113), new('W', 18, 168), new('B', 510),
+            new('X'), new('C', 0), new('L'), new('A', 178)]);
+        foreach (var (input, output, channels) in new[] {
+            (3579545, 8000, 1), (3579545, 44100, 2), (3579545, 96000, 3),
+            (3456000, 48000, 2), (3579545, 49717, 1) })
+        {
+            script.Add(new('V', input, output, channels));
+            for (int i = 0; i < 2048; i++)
+            {
+                if (i == 941) script.Add(new('Z'));
+                int ch = i % channels;
+                script.Add(new('J', ch, unchecked((short)(i * 19753 + 127))));
+                if ((i & 3) != 0) script.Add(new('G', ch));
+                if (i % 7 == 0) script.Add(new('G', (ch + 1) % channels));
+            }
+        }
+        var actual = Replay(script);
+        var expected = exe == null ? actual : Native(exe, script);
+        string hash = Convert.ToHexString(SHA256.HashData(expected));
+        if (hash != "D6974028D67F0C9F5AFA1B3F9FAD010C7BA821A9458D2BC186EF8D2D7B541DB0" ||
+            !actual.AsSpan().SequenceEqual(expected))
+            throw new InvalidOperationException($"OPL converter {hash}, common bytes {actual.AsSpan().CommonPrefixLength(expected)}/{expected.Length}.");
+        Console.WriteLine($"FM converter and decoder reset: {expected.Length} trace bytes, {hash}");
+        var converter = new OplRateConverter(48_000, 44_100, 2);
+        try { converter.GetData(-1); throw new InvalidOperationException(); } catch (ArgumentOutOfRangeException) { }
+        try { converter.PutData(2, 1); throw new InvalidOperationException(); } catch (ArgumentOutOfRangeException) { }
     }
 
     // Both implementations receive exactly the same commands. A response is
@@ -217,6 +254,7 @@ internal static class OplChecks
         using var buffer = new MemoryStream(6 * commands.Sum(op => op.Records));
         using var writer = new BinaryWriter(buffer);
         OplChip chip = null!;
+        OplRateConverter converter = null!;
         OplState state = default!;
         foreach (var (code, a, b, c) in commands)
         {
@@ -224,6 +262,11 @@ internal static class OplChecks
             switch (code)
             {
                 case 'N': chip = new OplChip((OplModel)a, b); break;
+                case 'Q': chip.SetQuality((byte)a); break;
+                case 'V': converter = new OplRateConverter(a / 72.0, b, c); break;
+                case 'Z': converter.Reset(); break;
+                case 'J': converter.PutData(a, (short)b); break;
+                case 'G': value = unchecked((ushort)converter.GetData(a)); break;
                 case 'C': chip.SetChipType((OplModel)a); break;
                 case 'W': chip.WriteRegister(a, (byte)b); break;
                 case 'I': chip.WriteIO(a, (byte)b); break;

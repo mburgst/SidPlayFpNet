@@ -16,6 +16,7 @@ public sealed class SidPlayer : IDisposable
     private SimpleMixer? mixer;
     private SidTune? tune;
     private int pending;
+    private bool buffersExposed;
     private bool disposed;
 
     public PlaybackOptions Options { get; private set; } = new();
@@ -55,9 +56,41 @@ public sealed class SidPlayer : IDisposable
     /// <summary>One chip's output for the latest block. Consume before the next Play or Read call.</summary>
     public ReadOnlySpan<short> GetChipSamples(int index) => machine.Chips[index].Samples;
 
+    /// <summary>Writable SID output from the latest Play block, equivalent to buffers().
+    /// Call Mix after editing. The span expires on the next player operation.</summary>
+    public Span<short> GetChipBuffer(int index)
+    {
+        CheckBufferAccess();
+        return machine.Chips[index].Buffer;
+    }
+
+    public bool InstalledOpl => machine.Opl != null;
+
+    /// <summary>Raw FM output from the latest Play block. The independent FM clock
+    /// can produce a different number of samples from the SID clock. With no SID
+    /// installed, Play returns zero and the generated FM samples are available here.</summary>
+    public Span<short> OplBuffer
+    {
+        get
+        {
+            CheckBufferAccess();
+            return machine.Opl is { } opl ? opl.Buffer : [];
+        }
+    }
+
+    private void CheckBufferAccess()
+    {
+        ThrowIfDisposed();
+        if (pending != 0) throw new InvalidOperationException("Read has buffered samples. Continue with Read.");
+        buffersExposed = true;
+    }
+
     /// <summary>Mono FM samples consumed by the latest mixer block, or empty without FM.</summary>
     public ReadOnlySpan<short> OplSamples =>
-        machine.Opl is { } opl && ChipCount != 0 ? opl.ForMix(machine.Chips[^1].Count) : [];
+        machine.Opl is { } opl ? opl.ForMix(MixFrames) : [];
+
+    private int MixFrames => ChipCount != 0 ? machine.Chips[^1].Count :
+        machine.Opl is { } opl ? opl.Buffer.Length : 0;
 
     public ReadOnlySpan<short> MixedSamples => mixer is null ? [] : mixer.Samples;
 
@@ -76,6 +109,7 @@ public sealed class SidPlayer : IDisposable
     {
         int selected = song < 1 || song > next.Songs ? next.StartSong : song;
         tune = null;
+        buffersExposed = false;
         pending = Song = 0;
         mixer = null;
         machine.Load(next, selected, options);
@@ -225,7 +259,7 @@ public sealed class SidPlayer : IDisposable
         if (stereo != Options.Stereo) Options = Options with { Stereo = stereo };
         if (tune == null) return;
         mixer = new SimpleMixer(tune, ChipCount, stereo, machine.Opl != null);
-        if (ChipCount != 0) mixer.Mix(machine.Chips, machine.Chips[^1].Count, OplSamples);
+        mixer.Mix(machine.Chips, MixFrames, OplSamples);
     }
 
     /// <summary>Maximum number of interleaved samples for a play budget, as in getBufSize.</summary>
@@ -235,11 +269,14 @@ public sealed class SidPlayer : IDisposable
         return mixer == null ? 0 : (int)Math.Ceiling(SampleRate / CpuFrequency * Math.Min(events, MaxEvents)) * Channels;
     }
 
-    /// <summary>Copy a prefix of the last mix without advancing playback. Returns individual samples.</summary>
+    /// <summary>Mix a prefix of the latest block, including edits made via the writable
+    /// buffers. Returns individual interleaved samples without advancing playback.</summary>
     public int Mix(Span<short> destination, int frames)
     {
         ThrowIfDisposed();
         if ((uint)frames > MixedSamples.Length / Channels) throw new ArgumentOutOfRangeException(nameof(frames));
+        if (buffersExposed && tune != null && frames > 0)
+            mixer!.Mix(machine.Chips, MixFrames, OplSamples);
         int length = frames * Channels;
         MixedSamples[..length].CopyTo(destination);
         return length;
@@ -255,7 +292,8 @@ public sealed class SidPlayer : IDisposable
         try
         {
             int frames = machine.Play(Math.Min(events, MaxEvents));
-            mixer!.Mix(machine.Chips, frames, OplSamples);
+            buffersExposed = false;
+            mixer!.Mix(machine.Chips, MixFrames, OplSamples);
             return frames;
         }
         catch (CpuHaltException ex) { Error = ex.Message; throw; }

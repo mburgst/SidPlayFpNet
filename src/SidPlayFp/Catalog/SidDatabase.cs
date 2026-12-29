@@ -39,6 +39,20 @@ public sealed class SidDatabase
 
     public void Close() => parser = null;
 
+    /// <summary>Look up the loader's active song. A missing selection returns -1.</summary>
+    public int LengthMs(SidTuneLoader loader)
+    {
+        ArgumentNullException.ThrowIfNull(loader);
+        return loader.CurrentSong == 0 ? Fail(NoSong) : LengthMs(loader.CreateMd5New(), loader.CurrentSong);
+    }
+
+    /// <summary>Legacy whole seconds for the loader's active song. A missing selection returns -1.</summary>
+    public int Length(SidTuneLoader loader)
+    {
+        ArgumentNullException.ThrowIfNull(loader);
+        return loader.CurrentSong == 0 ? Fail(NoSong) : Length(loader.CreateMd5(), loader.CurrentSong);
+    }
+
     /// <summary>Use the full-file fingerprint. Song zero selects the tune's start song.</summary>
     public int LengthMs(SidTune tune, int song = 0)
     {

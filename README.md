@@ -6,7 +6,7 @@
 An independent C# port of [libsidplayfp 3.3.0](https://github.com/libsidplayfp/libsidplayfp/tree/v3.3.0)
 and [libresidfp 1.3.1](https://github.com/libsidplayfp/libresidfp/tree/v1.3.1) for .NET 10.
 
-**0.1.0-alpha.8** runs PSID, RSID, MUS/STR, PRG and PC64 programs on an emulated
+**0.1.0-alpha.9** runs PSID, RSID, MUS/STR, PRG and PC64 programs on an emulated
 C64 with reSIDfp or SIDLite and an optional FM Sound Expander. It produces signed
 16-bit mono or stereo PCM and reads local HVSC catalogues. The player supports
 live controls, shared SID builders and device transports. The public API is still
@@ -34,7 +34,7 @@ local directory. In your .NET 10 project, add the package you need from that
 directory. A software player needs only the SidPlayFp and ReSidFp packages.
 
 ```sh
-dotnet package add SidPlayFpNet.SidPlayFp --version 0.1.0-alpha.8 --source ./packages
+dotnet package add SidPlayFpNet.SidPlayFp --version 0.1.0-alpha.9 --source ./packages
 ```
 
 The packages are distributed through GitHub Releases. You can also use
@@ -119,7 +119,14 @@ Console.WriteLine($"{player.TimeMs} ms, {samples} samples, {player.Info.SpeedStr
   setting reloads the current song. `Compare` returns true for different native
   settings. A supplied `Builder` overrides `Engine`. Header SID addresses take
   precedence over `SecondSidAddress` and `ThirdSidAddress`. A third address alone
-  creates one extra SID. Set `Engine = SidEngine.None` to run a silent C64.
+  creates one extra SID. `PlaybackOptions.NativeDefaults` starts with no SID
+  builder and randomized power-on delay, matching a fresh C++ SidConfig.
+* `GetChipBuffer(index)` and `OplBuffer` provide writable spans after `Play`.
+  Edit their contents before calling `Mix` to recompute the mix. Treat them as
+  borrowed until the next player operation. `InstalledOpl` reports FM presence.
+  With `Engine = SidEngine.None` and an FM expansion, `Play` returns zero SID
+  frames. Use `OplBuffer.Length` for the number of FM samples in that block.
+  The raw FM length can differ from the length used for concurrent SID mixing.
 * `Reset()` restarts the current song using the existing devices, including their
   mute and filter masks. `Load` creates fresh devices. `Load(null)` stops execution
   and retains the locked devices as in 3.3.0. `Unload()` and `Dispose()` immediately
@@ -136,6 +143,8 @@ Console.WriteLine($"{player.TimeMs} ms, {samples} samples, {player.Info.SpeedStr
   delay with `PlaybackOptions.RandomPowerOnDelay`. For reproducibility call
   `SetPowerOnSeed` on an empty player before loading. `ZeroXyHack` affects the next
   load or reset. Set firmware with `SetRoms`, `SetKernal`, `SetBasic` or `SetChargen`.
+  Clearing BASIC or character ROM metadata leaves previously installed bytes
+  readable, as in the original MMU. Use a new player for a clean machine.
   To trace instructions, call `Debug(true, writer)` before load or reset and
   `Debug(false)` afterwards. The caller owns the writer.
 * `TryPlay(events, out frames)` reports false and −1 for a missing tune or CPU halt.
@@ -176,6 +185,22 @@ It returns zero PCM frames. The managed protocols have been compared with the
 original drivers on simulated devices. Physical timing remains unverified.
 See the [hardware guide](docs/USB.md) for examples, board selection,
 platform requirements, shutdown behaviour and limits.
+
+## Reusable file loader
+
+Use `SidTuneLoader` for the native load, status and song-selection workflow.
+Each load replaces the previous tune. A failed load clears it. Extension lists
+are scoped to one loader. Select a song before querying its catalogue length.
+
+```csharp
+using SidPlayFp;
+
+var loader = new SidTuneLoader();
+if (!loader.Load(args[0]) || loader.Tune is not { } tune)
+    throw new InvalidDataException(loader.StatusString);
+int song = loader.SelectSong(0);
+using var player = new SidPlayer(tune, song);
+```
 
 ## MUS and STR playback
 
@@ -232,6 +257,9 @@ ReadOnlySpan<short> mix = player.MixedSamples;
   `CalculateStereo`. The latter also implements Y8950 ADPCM, pan, timers, masks and
   managed snapshots. As in emu8950, restore keeps the destination sample memory
   and resets the rate converter history. Y8950 is a standalone option.
+* `OplRateConverter(inputRate, outputRate, channels)` provides emu8950's
+  independent converter. Feed a channel with `PutData`, read with `GetData`
+  and clear the delay lines with `Reset`. Each read advances one shared phase.
 
 ## Render SID register traffic
 
@@ -254,6 +282,13 @@ SidState checkpoint = sid.SaveState();
 int cycles = sid.Clock(pcm);  // Fill the same buffer and return elapsed clocks.
 sid.RestoreState(checkpoint);
 ```
+
+For interchange with a configured libresidfp 1.3.1 little-endian x64 chip,
+allocate `byte[] bytes = new byte[sid.StateSize]`, then call
+`sid.SaveState(bytes)` and `sid.RestoreState(bytes)`. Only load trusted states
+with matching layouts. The native format omits background noise state and
+stores eight bits of filter cutoff. Use the parameterless `SaveState()` for an
+exact managed checkpoint. See [state comparisons](docs/UPSTREAM.md#native-states).
 
 * Use `Clock(cycles, destination)` between register writes. The exact sample count depends
   on the current fractional phase. A short buffer is rejected before the state advances.

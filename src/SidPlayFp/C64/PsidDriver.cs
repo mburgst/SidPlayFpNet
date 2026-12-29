@@ -14,8 +14,9 @@ internal static partial class PsidDriver
     {
         bool isBasic = tune.Compatibility == SidCompatibility.Basic;
         ushort address = FindPage(tune);
-        Span<byte> driver = stackalloc byte[266]; // ten bytes of vectors plus one free page
-        driver = driver[..Relocate(driver, address - 10)];
+        Span<byte> image = stackalloc byte[ObjectCode.Length];
+        ObjectCode.CopyTo(image);
+        Span<byte> driver = Reloc65.Relocate(image, (ushort)(address - 10));
         length = (ushort)((driver.Length - 10 + 255) & 0xff00);
 
         ram[..0x3ff].Clear();
@@ -81,46 +82,7 @@ internal static partial class PsidDriver
         throw new InvalidDataException("ERROR: No space to install psid driver in C64 ram");
     }
 
-    // Only the embedded driver's o65 text is loaded. It has no external symbols.
-    private static int Relocate(Span<byte> text, int baseAddress)
-    {
-        ReadOnlySpan<byte> data = ObjectCode;
-        if (!data[..5].SequenceEqual("\u0001\0o65"u8) ||
-            (ReadUInt16LittleEndian(data[6..]) & 0x6000) != 0)
-            throw new InvalidDataException("Unsupported o65 driver header.");
-        int delta = baseAddress - ReadUInt16LittleEndian(data[8..]);
-        int size = ReadUInt16LittleEndian(data[10..]);
-        int pos = 26;
-        while (data[pos] != 0) pos += data[pos];
-        data.Slice(++pos, size).CopyTo(text);
-        pos += size + ReadUInt16LittleEndian(data[14..]);
-        if (ReadUInt16LittleEndian(data[pos..]) != 0)
-            throw new InvalidDataException("Unexpected external driver symbols.");
-        pos += 2;
-        int offset = -1;
-        while (data[pos] != 0)
-        {
-            int gap = data[pos++];
-            if (gap == 255) { offset += 254; continue; }
-            offset += gap;
-            switch (data[pos++])
-            {
-                case 0x82:
-                    int value = ReadUInt16LittleEndian(text[offset..]) + delta;
-                    WriteUInt16LittleEndian(text[offset..], (ushort)value);
-                    break;
-                case 0x42:
-                    text[offset] = (byte)(((text[offset] << 8) + data[pos++] + delta) >> 8);
-                    break;
-                case 0x22:
-                    text[offset] += (byte)delta;
-                    break;
-                default:
-                    throw new InvalidDataException("Unsupported driver relocation.");
-            }
-        }
-        return size;
-    }
+    internal static ReadOnlySpan<byte> DriverObject => ObjectCode;
 
     private static void CopyPowerOn(Span<byte> ram)
     {

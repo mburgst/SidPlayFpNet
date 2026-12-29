@@ -53,6 +53,85 @@ static void dumpTune(const std::string& hex)
     std::cout << '\n';
 }
 
+static void dumpBytes(const void* ptr, size_t count)
+{
+    const auto* bytes = static_cast<const uint8_t*>(ptr);
+    constexpr char digits[] = "0123456789ABCDEF";
+    for (size_t i = 0; i < count; ++i)
+        std::cout << digits[bytes[i] >> 4] << digits[bytes[i] & 15];
+    std::cout << '\n';
+}
+
+// Cross-restore snapshots through the public libresidfp API. Configure every
+// optional tuning field because 1.3.1 does not initialize its Params block.
+static bool stateTest(int model, int method, const std::string& managed)
+{
+    reSIDfp::residfp chip;
+    chip.setChipModel(static_cast<reSIDfp::ChipModel>(model));
+    chip.setCombinedWaveforms(reSIDfp::WEAK);
+    chip.enableStrongPS(true);
+    chip.setDacLeakage(0.63);
+    chip.setOffset6581(0.8);
+    chip.setDCBRes(0.31);
+    chip.setFilter6581Curve(0.42);
+    chip.setFilter8580Curve(0.57);
+    chip.setFilter6581Range(0.37);
+    chip.set6581caps(reSIDfp::CAPS330);
+    chip.noiseLevel(7);
+    chip.setSamplingParameters(985248, static_cast<reSIDfp::SamplingMethod>(method), 48000);
+    chip.setPaddle(0x35, 0xab);
+    chip.input(-9137);
+    chip.write(0x01, 0xb7);
+    chip.write(0x04, 0x81);
+    chip.write(0x08, 0x8b);
+    chip.write(0x0a, 6);
+    chip.write(0x0b, 0x63);
+    chip.write(0x0f, 0xe9);
+    chip.write(0x14, 0xc3);
+    chip.write(0x12, 0x15);
+    chip.write(0x16, 0x7e);
+    chip.write(0x17, 0xaf);
+    chip.write(0x18, 0x3f);
+    short samples[4099];
+    chip.clock(samples, method == reSIDfp::NONE ? 4093 : 211);
+    chip.write(0x15, 5);
+    chip.clock(7u, samples);
+    const int size = chip.stateSize();
+    if (size != (method == reSIDfp::RESAMPLE ? 33384 : 616) ||
+        managed.size() != 2u * size) return false;
+    std::vector<char> image(size);
+    if (chip.saveState(image.data(), size) != size) return false;
+    // Omit unspecified padding and fields of inactive resamplers only.
+    auto clear = [&](int start, int end) { std::fill(image.begin()+start, image.begin()+end, 0); };
+    clear(20, 24); clear(35, 36); clear(261, 262); clear(274, 276);
+    clear(399, 400); clear(540, 544); clear(612, 616);
+    if (method != reSIDfp::DECIMATE) clear(572, 584);
+    if (method != reSIDfp::NONE) clear(584, 588);
+    if (method != reSIDfp::RESAMPLE) clear(588, 612);
+    dumpBytes(image.data(), image.size());
+    // Only import the managed image if it matches all defined native fields.
+    for (int i = 0; i < size; ++i)
+    {
+        char transferred = static_cast<char>(std::stoul(managed.substr(2*i, 2), nullptr, 16));
+        if (image[i] != transferred)
+        {
+            std::cout << "-\n";
+            return true;
+        }
+        image[i] = transferred;
+    }
+    reSIDfp::residfp receiver;
+    receiver.noiseLevel(6);
+    receiver.restoreState(image.data(), size);
+    int n = receiver.clock(2053u, samples);
+    receiver.write(0x12, 0x14);
+    receiver.input(7259);
+    receiver.write(0x18, 0x5d);
+    n += receiver.clock(2046u, samples + n);
+    dumpBytes(samples, n * sizeof(short));
+    return true;
+}
+
 int main(int argc, char** argv)
 {
     std::ios::sync_with_stdio(false);
@@ -84,6 +163,13 @@ int main(int argc, char** argv)
             break;
         }
         case 'N': sid.reset(new reSIDfp::residfp()); break;
+        case 'K':
+        {
+            std::string hex;
+            std::cin >> a >> b >> hex;
+            if (!stateTest(a, b, hex)) return 4;
+            break;
+        }
         case 'M': std::cin >> a; sid->setChipModel(static_cast<reSIDfp::ChipModel>(a)); break;
         case 'F': std::cin >> a; sid->setCombinedWaveforms(static_cast<reSIDfp::CombinedWaveforms>(a)); break;
         case 'B': std::cin >> a; sid->enableStrongPS(a != 0); break;

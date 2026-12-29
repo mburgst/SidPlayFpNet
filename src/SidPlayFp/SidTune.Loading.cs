@@ -23,8 +23,10 @@ public sealed partial class SidTune
     public static SidTune Parse(ReadOnlySpan<byte> file, string fileName, bool separatorIsSlash = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(fileName);
-        if (HasSidHeader(file) || IsMus(file))
-            return Parse(file).Named(fileName, null, separatorIsSlash);
+        // Named files can have padding before the payload or additional v5
+        // trailer entries. The shorter getFromBuffer cap is for memory reads.
+        if (HasSidHeader(file)) return new SidTune(file).Named(fileName, null, separatorIsSlash);
+        if (IsMus(file)) return ParseMus(file).Named(fileName, null, separatorIsSlash);
 
         int dot = fileName.LastIndexOf('.');
         if (dot >= 0 && fileName.Length - dot == 4)
@@ -32,10 +34,14 @@ public sealed partial class SidTune
             ReadOnlySpan<char> ext = fileName.AsSpan(dot + 1);
             if (ext.Equals("prg", StringComparison.OrdinalIgnoreCase) || ext.Equals("c64", StringComparison.OrdinalIgnoreCase))
                 return ParsePrg(file).Named(fileName, null, separatorIsSlash);
-            if (ext[0] is 'p' or 'P' && char.IsAsciiDigit(ext[1]) && char.IsAsciiDigit(ext[2]))
-                return ParseP00(file).Named(fileName, null, separatorIsSlash);
+            if (char.IsAsciiDigit(ext[1]) && char.IsAsciiDigit(ext[2]) && file.StartsWith("C64File\0"u8))
+            {
+                char kind = char.ToUpperInvariant(ext[0]);
+                if (kind == 'P') return ParseP00(file).Named(fileName, null, separatorIsSlash);
+                if (kind is 'D' or 'S' or 'U' or 'R') throw new InvalidDataException("Not a PRG inside X00");
+            }
         }
-        throw new InvalidDataException("Unrecognized C64 tune format.");
+        throw new InvalidDataException(UnknownFormat);
     }
 
     /// <summary>Load a file, or read standard input for "-". A custom loader may return
@@ -44,7 +50,7 @@ public sealed partial class SidTune
         IEnumerable<string>? fileNameExtensions = null, bool separatorIsSlash = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        if (path == "-" && loader is null) return Parse(ReadBounded(Console.OpenStandardInput()));
+        if (path == "-" && loader is null) return Parse(ReadBounded(Console.OpenStandardInput(), MaxFileLength + MaxSongs * 4));
         loader ??= ReadFile;
         byte[] file = loader(path) ?? throw new FileNotFoundException("Tune not found.", path);
         if (HasSidHeader(file) || !IsMus(file)) return Parse(file, path, separatorIsSlash);
@@ -76,17 +82,18 @@ public sealed partial class SidTune
     private static byte[] ReadFile(string path)
     {
         using var stream = File.OpenRead(path);
-        return ReadBounded(stream);
+        // Maximum representable header offset, load address, C64 data and v5 trailer.
+        if (stream.Length == 0) throw new InvalidDataException(Empty);
+        return ReadBounded(stream, ushort.MaxValue + 2 + MaxMemory + ushort.MaxValue * 4);
     }
 
-    private static byte[] ReadBounded(Stream stream)
+    private static byte[] ReadBounded(Stream stream, int limit)
     {
-        const int limit = MaxFileLength + MaxSongs * 4;
         long size = stream.CanSeek ? stream.Length : limit;
-        if (size > limit) throw new InvalidDataException("Input exceeds the maximum tune length.");
+        if (size > limit) throw new InvalidDataException(TooLong);
         byte[] data = new byte[(int)size];
         int n = stream.ReadAtLeast(data, data.Length, throwOnEndOfStream: false);
-        if (stream.ReadByte() != -1) throw new InvalidDataException("Input exceeds the maximum tune length.");
+        if (stream.ReadByte() != -1) throw new InvalidDataException(TooLong);
         return n == data.Length ? data : data[..n];
     }
 
@@ -111,8 +118,9 @@ public sealed partial class SidTune
     private SidTune(ReadOnlySpan<byte> file, SidFileType type)
     {
         int header = type == SidFileType.P00 ? 26 : 0;
-        if (file.Length <= header + 2 || file.Length - header - 2 > MaxMemory)
-            throw new InvalidDataException("Expected a load address and 1 to 65536 program bytes.");
+        if (file.Length < header + 2) throw new InvalidDataException(Truncated);
+        if (file.Length == header + 2) throw new InvalidDataException(Empty);
+        if (file.Length - header - 2 > MaxMemory) throw new InvalidDataException(DataTooLong);
         if (type == SidFileType.P00)
         {
             if (!file.StartsWith("C64File\0"u8)) throw new InvalidDataException("Invalid PC64 program header.");

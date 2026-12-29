@@ -17,6 +17,7 @@ internal sealed class PassThrough : Resampler
     public override int Output() => outputValue;
     public override void Reset() => outputValue = 0;
     internal override Resampler Copy() => (PassThrough)MemberwiseClone();
+    internal override void Transfer(NativeState state) => state.Field(584, ref outputValue);
 
     public override int GetOutputCount(int cycles)
     {

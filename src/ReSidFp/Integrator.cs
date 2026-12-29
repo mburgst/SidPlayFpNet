@@ -15,6 +15,19 @@ internal abstract class Integrator
     internal abstract int Solve(int vi);
     internal abstract Integrator Copy(FilterModelConfig newModel);
 
+    internal virtual void Transfer(NativeState state, int model, int stage)
+    {
+        int vx = Vx;
+        int offset = model * 8 + stage * 4;
+        state.Field(484 + offset, ref vx);
+        state.Field(500 + offset, ref vc);
+        if (state.Reading)
+        {
+            NativeState.Require((uint)vx <= ushort.MaxValue && (vc >> 15) is >= short.MinValue and <= short.MaxValue);
+            Vx = vx;
+        }
+    }
+
     internal void Restart()
     {
         Vx = 16384;

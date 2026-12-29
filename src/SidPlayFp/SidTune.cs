@@ -31,9 +31,17 @@ public readonly record struct SidChip(ushort Address, SidModel Model, SidPan Pan
 /// </summary>
 public sealed partial class SidTune
 {
+    public const int Md5Length = 32;
     private const int MaxSongs = 256;
     private const int MaxMemory = 65_536;
     private const int MaxFileLength = MaxMemory + 2 + 124;
+    internal const string OpenFailed = "SIDTUNE ERROR: Could not open file for binary input";
+    private const string Empty = "SIDTUNE ERROR: No data to load";
+    private const string UnknownFormat = "SIDTUNE ERROR: Could not determine file format";
+    private const string Truncated = "SIDTUNE ERROR: File is most likely truncated";
+    private const string TooLong = "SIDTUNE ERROR: Input data too long";
+    private const string DataTooLong = "SIDTUNE ERROR: Size of music data exceeds C64 memory";
+    private const string BadAddress = "SIDTUNE ERROR: Bad address data";
     private readonly uint speed;
     private readonly int[] lengths = [];
     private readonly ReadOnlyMemory<byte> originalFile;
@@ -49,6 +57,7 @@ public sealed partial class SidTune
     public IReadOnlyList<string> Comments { get; } = [];
     public int Songs { get; }
     public int StartSong { get; }
+    internal SidClock InitialClock { get; }
     public SidClock Clock { get; }
     public SidCompatibility Compatibility { get; }
     public ushort LoadAddress { get; }
@@ -64,6 +73,11 @@ public sealed partial class SidTune
     public IReadOnlyList<SidChip> Chips { get; }
     public int FileLength { get; }
 
+    // The native indexed accessors have defined defaults for absent entries.
+    public SidChip GetChip(int index) => (uint)index < (uint)Chips.Count ? Chips[index] : default;
+    public string GetInfoString(int index) => (uint)index < (uint)InfoStrings.Count ? InfoStrings[index] : "";
+    public string GetCommentString(int index) => (uint)index < (uint)Comments.Count ? Comments[index] : "";
+
     /// <summary>File offset of the first program byte, after any embedded load address.</summary>
     public int DataOffset { get; }
 
@@ -76,16 +90,20 @@ public sealed partial class SidTune
     /// <exception cref="InvalidDataException">Malformed or unsupported SID data.</exception>
     public static SidTune Parse(ReadOnlySpan<byte> file)
     {
+        if (file.IsEmpty) throw new InvalidDataException(Empty);
+        if (file.Length > MaxFileLength && (file.Length > MaxFileLength + MaxSongs * 4 ||
+            !HasSidHeader(file) || BinaryPrimitives.ReadUInt16BigEndian(file[4..]) != 5))
+            throw new InvalidDataException(TooLong);
         if (HasSidHeader(file)) return new SidTune(file);
         if (IsMus(file)) return ParseMus(file);
-        throw new InvalidDataException("Unrecognized C64 tune format.");
+        throw new InvalidDataException(UnknownFormat);
     }
 
     private SidTune(ReadOnlySpan<byte> file)
     {
         FileLength = file.Length;
         if (file.Length < 120)
-            throw new InvalidDataException("Truncated PSID header.");
+            throw new InvalidDataException(Truncated);
 
         IsRsid = file[..4].SequenceEqual("RSID"u8);
         FileType = IsRsid ? SidFileType.Rsid : SidFileType.Psid;
@@ -94,18 +112,15 @@ public sealed partial class SidTune
             throw new InvalidDataException("Expected a PSID or RSID file.");
 
         Version = BinaryPrimitives.ReadUInt16BigEndian(file[4..]);
+        if (Version >= 2 && file.Length < 126)
+            throw new InvalidDataException(Truncated);
         if (Version is < 1 or > 5 || (IsRsid && Version == 1))
-            throw new InvalidDataException(IsRsid ? "Unsupported RSID version." : "Unsupported PSID version.");
+            throw new InvalidDataException(IsRsid ? "Unsupported RSID version" : "Unsupported PSID version");
 
         int headerSize = Version == 1 ? 118 : 124;
-        if (file.Length < headerSize + 2)
-            throw new InvalidDataException("Truncated SID header.");
-        if (file.Length > MaxFileLength + (Version == 5 ? MaxSongs * 4 : 0))
-            throw new InvalidDataException("SID file exceeds the maximum length.");
-
         int offset = BinaryPrimitives.ReadUInt16BigEndian(file[6..]);
-        if (offset < headerSize || offset > file.Length)
-            throw new InvalidDataException("SID data offset lies inside the header or beyond the file.");
+        if (offset < headerSize)
+            throw new InvalidDataException("SID data offset lies inside the header.");
 
         ushort load = BinaryPrimitives.ReadUInt16BigEndian(file[8..]);
         ushort init = BinaryPrimitives.ReadUInt16BigEndian(file[10..]);
@@ -114,11 +129,6 @@ public sealed partial class SidTune
         int start = BinaryPrimitives.ReadUInt16BigEndian(file[16..]);
         uint rawSpeed = BinaryPrimitives.ReadUInt32BigEndian(file[18..]);
         int flags = Version >= 2 ? BinaryPrimitives.ReadUInt16BigEndian(file[118..]) : 0;
-        if ((flags & 1) != 0)
-            throw new InvalidDataException("Embedded Compute!'s Sidplayer MUS data is unsupported.");
-        if (IsRsid && (load != 0 || play != 0 || rawSpeed != 0))
-            throw new InvalidDataException("RSID reserves the load, play and speed fields.");
-
         Compatibility = IsRsid
             ? ((flags & 2) != 0 ? SidCompatibility.Basic : SidCompatibility.R64)
             : (Version == 1 || (flags & 2) != 0 ? SidCompatibility.Psid : SidCompatibility.C64);
@@ -126,7 +136,8 @@ public sealed partial class SidTune
         StartSong = start < 1 || start > Songs ? 1 : start;
         // Upstream fills both per-song tables before repairing a zero song count.
         speed = declaredSongs == 0 ? 0u : IsRsid ? uint.MaxValue : rawSpeed;
-        Clock = declaredSongs == 0 ? SidClock.Unknown : (SidClock)((flags >> 2) & 3);
+        InitialClock = (SidClock)((flags >> 2) & 3);
+        Clock = declaredSongs == 0 ? SidClock.Unknown : InitialClock;
         (Title, Author, Released) = Psid.ReadMetadata(file.Slice(22, 96), Version);
         InfoStrings = Array.AsReadOnly<string>([Title, Author, Released]);
 
@@ -140,28 +151,35 @@ public sealed partial class SidTune
 
         // All declared entries occupy space, even if only 256 are exposed.
         int trailerSize = Version == 5 && (flags & 0x0400) != 0 ? Math.Max(1, declaredSongs) * 4 : 0;
-        if (trailerSize > file.Length - offset)
-            throw new InvalidDataException("Song length table does not fit in the file.");
+        if (trailerSize != 0 && trailerSize > file.Length - offset)
+            throw new InvalidDataException("Song length table does not fit in the file");
+        if (IsRsid && (load != 0 || play != 0 || rawSpeed != 0))
+            throw new InvalidDataException("SIDTUNE ERROR: File contains invalid data");
+        if ((flags & 1) != 0)
+            throw new InvalidDataException("Compute!'s Sidplayer MUS data is not supported yet");
+        if (offset > file.Length)
+            throw new InvalidDataException(Truncated);
         int dataEnd = file.Length - trailerSize;
         lengths = trailerSize == 0 ? [] : Psid.ReadLengths(file[dataEnd..], Songs);
 
         if (load == 0)
         {
             if (dataEnd - offset < 2)
-                throw new InvalidDataException("Missing embedded C64 load address.");
+                throw new InvalidDataException("SIDTUNE ERROR: File is incomplete or corrupt");
             load = BinaryPrimitives.ReadUInt16LittleEndian(file[offset..]);
             offset += 2;
         }
         ReadOnlySpan<byte> data = file[offset..dataEnd];
-        if (data.Length is 0 or > MaxMemory)
-            throw new InvalidDataException("C64 program must contain between 1 and 65536 bytes.");
-
         LoadAddress = load;
         InitAddress = init == 0 && Compatibility != SidCompatibility.Basic ? load : init;
         PlayAddress = play == 0xffff ? (ushort)0 : play;
+        if (Compatibility == SidCompatibility.Basic && InitAddress != 0)
+            throw new InvalidDataException(BadAddress);
         if (Version >= 2)
             (RelocStartPage, RelocPages) = CheckRelocation(file[120], file[121], load, data.Length);
         CheckCompatibility(data.Length);
+        if (data.Length is 0 or > MaxMemory)
+            throw new InvalidDataException(data.IsEmpty ? Empty : DataTooLong);
 
         // Check the payload size itself. A trailer byte is never part of the address.
         FixLoad = data.Length >= 2 && BinaryPrimitives.ReadUInt16LittleEndian(data) == load + 2;
@@ -187,14 +205,12 @@ public sealed partial class SidTune
 
     private void CheckCompatibility(int size)
     {
-        if (Compatibility == SidCompatibility.Basic && InitAddress != 0)
-            throw new InvalidDataException("A BASIC tune must have a zero init address.");
         if (Compatibility != SidCompatibility.R64)
             return;
 
         if (LoadAddress < 0x07e8 || InitAddress < LoadAddress || InitAddress >= LoadAddress + size ||
             InitAddress is >= 0xa000 and < 0xc000 or >= 0xd000)
-            throw new InvalidDataException("RSID addresses are incompatible with real C64 memory.");
+            throw new InvalidDataException(BadAddress);
     }
 
     private static (byte Start, byte Pages) CheckRelocation(byte start, byte pages, ushort load, int size)
@@ -210,7 +226,7 @@ public sealed partial class SidTune
         int loadLast = (loadFirst + ((size - 1) >> 8)) & 0xff;
         if (start < 4 || IsReserved(start) || IsReserved(end) ||
             (start <= loadFirst && end >= loadFirst) || (start <= loadLast && end >= loadLast))
-            throw new InvalidDataException("Invalid SID relocation pages.");
+            throw new InvalidDataException("SIDTUNE ERROR: Bad reloc data");
 
         return (start, pages);
 

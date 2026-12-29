@@ -47,6 +47,33 @@ internal sealed class EnvelopeGenerator
     internal byte ReadEnv() => env3;
     internal EnvelopeGenerator Copy() => (EnvelopeGenerator)MemberwiseClone();
 
+    internal void Transfer(NativeState buffer, int i)
+    {
+        buffer.Field(262 + 2 * i, ref lfsr);
+        buffer.Field(268 + 2 * i, ref rate);
+        int j = i * 4;
+        buffer.Field(276 + j, ref exponentialCounter);
+        buffer.Field(288 + j, ref exponentialCounterPeriod);
+        buffer.Field(300 + j, ref newExponentialCounterPeriod);
+        buffer.Field(312 + j, ref statePipeline);
+        buffer.Field(324 + j, ref envelopePipeline);
+        buffer.Field(336 + j, ref exponentialPipeline);
+        buffer.Field(348 + j, ref state);
+        buffer.Field(360 + j, ref nextState);
+        buffer.Flag(372 + i, ref counterEnabled);
+        buffer.Flag(375 + i, ref gate);
+        buffer.Flag(378 + i, ref resetLfsr);
+        buffer.Field(381 + i, ref envelopeCounter);
+        buffer.Field(384 + i, ref attack);
+        buffer.Field(387 + i, ref decay);
+        buffer.Field(390 + i, ref sustain);
+        buffer.Field(393 + i, ref release);
+        buffer.Field(396 + i, ref env3);
+        if (buffer.Reading)
+            NativeState.Require(Enum.IsDefined(state) && Enum.IsDefined(nextState) &&
+                attack < 16 && decay < 16 && release < 16 && lfsr < 0x8000);
+    }
+
     internal void Reset()
     {
         // The level, ENV3 latch and pending exponential pipeline survive reset.

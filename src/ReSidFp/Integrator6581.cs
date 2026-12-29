@@ -16,6 +16,12 @@ internal sealed class Integrator6581(FilterModelConfig6581 config) : Integrator
     private readonly ushort nVmin = config.NVmin;
     private uint halfCutoffSquare;
 
+    internal override void Transfer(NativeState state, int model, int stage)
+    {
+        base.Transfer(state, model, stage);
+        state.Field(516 + stage * 4, ref halfCutoffSquare);
+    }
+
     internal override Integrator Copy(FilterModelConfig newModel)
     {
         var copy = (Integrator6581)MemberwiseClone();

@@ -22,6 +22,7 @@ public abstract class SidDevice(int index, SidChip chip, SidModel model, Playbac
     protected short[] samples = [];
     public int Count { get; protected set; }
     internal ReadOnlySpan<short> Samples => samples.AsSpan(0, Count);
+    internal Span<short> Buffer => samples.AsSpan(0, Count);
 
     internal void BeginBlock()
     {

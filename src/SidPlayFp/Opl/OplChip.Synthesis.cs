@@ -119,7 +119,7 @@ public sealed partial class OplChip
             if ((mask & (1 << 10)) == 0) output[13] = (short)slots[Cymbal].Linear(shortNoise ? 0x300 : 0x100);
         }
         AdvanceNoise(2);
-        if (adpcm != null && (mask & (1 << 14)) == 0) output[14] = adpcm.Calculate(state.Registers[0x12]);
+        if (adpcm != null && (mask & (1 << 14)) == 0) output[14] = adpcm.Calculate();
     }
 
     /// <summary>Render the next mono sample. This is the path used by the C64 expansion.</summary>

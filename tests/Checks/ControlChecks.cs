@@ -11,7 +11,7 @@ namespace Checks;
 // One process and one machine per sequence, including all reloads, resets and model changes.
 internal static class ControlChecks
 {
-    private const string Baseline = "AE1B68F05217CD4D4B091C1963101070067256AB0EFFDA79A06EC3C2E9CF3369";
+    private const string Baseline = "6E6C9DA97B57DDC304D3F6FEBF6F6A8052F5AB876E332255BBDB84F8AB35D336";
     private readonly record struct Op(char Code, int A = 0, int B = 0, int C = 0);
 
     private static byte[] Probe()
@@ -66,6 +66,14 @@ internal static class ControlChecks
         ]);
         yield return ("silent", PlayerFiles.Make(2), [
             new('C', 2, 48000), new('L', 1), .. play, new('R'), .. play, new('C', 1, 44100), .. play
+        ]);
+        yield return ("FM-only output", PlayerFiles.Make(2, fm: true), [
+            new('C', 2, 44100, 16), new('L', 1), new('I', 1), .. play,
+            new('B', 0, 0, 127), new('X', 127), new('I', 0), new('X', 127)
+        ]);
+        yield return ("mutable buffers", PlayerFiles.Make(4, chips: 3, fm: true), [
+            new('C', 1, 44100, 16), new('L', 1), new('I', 1), .. play,
+            new('B', 0, 0, 127), new('X', 31), new('X', 127), new('I', 0), new('X', 63), new('P', 9300)
         ]);
         byte[] bad = PlayerFiles.Make(2);
         bad[126] = 2;
@@ -195,6 +203,16 @@ internal static class ControlChecks
                     Mark($"{label} OPL"); samples += Pcm(player.OplSamples);
                     Mark($"{label} mix"); writer.Write(player.MixedSamples.Length); samples += Pcm(player.MixedSamples);
                     break;
+                case 'B':
+                    if (!player.InstalledOpl || player.OplBuffer.Length < c) throw new InvalidOperationException();
+                    samples += Pcm(player.OplBuffer[..c]);
+                    for (int k = 0; k < c; k++)
+                    {
+                        for (int chip = 0; chip < player.ChipCount; chip++)
+                            player.GetChipBuffer(chip)[k] = unchecked((short)(chip * 17 + k * 1222));
+                        player.OplBuffer[k] = unchecked((short)(k * 765 - 32100));
+                    }
+                    break;
                 case 'X':
                     var block = new short[a * player.Channels];
                     writer.Write(player.Mix(block, a)); samples += Pcm(block);
@@ -240,6 +258,10 @@ internal static class ControlChecks
         using var builder = new SidLiteBuilder();
         using var player = new SidPlayer();
         var tune = SidTune.Parse(Probe());
+        var defaults = PlaybackOptions.NativeDefaults;
+        if (defaults.Builder != null || defaults.Engine != SidEngine.None ||
+            defaults.PowerOnDelay != 8192 || defaults.SampleRate != 48000)
+            throw new InvalidOperationException("Native SidConfig defaults.");
         if (player.Reset() || player.GetBufferSize() != 0) throw new InvalidOperationException("Expected empty player.");
         player.SetPowerOnSeed(123);
         uint seed = unchecked(123u * 1103515245 + 12345);

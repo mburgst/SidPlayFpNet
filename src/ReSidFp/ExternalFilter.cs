@@ -23,6 +23,12 @@ internal sealed class ExternalFilter
 
     internal void Reset() => low = high = 0;
 
+    internal void Transfer(NativeState state)
+    {
+        state.Field(532, ref low);
+        state.Field(536, ref high);
+    }
+
     internal int Clock(int input)
     {
         // Both voltage changes use the previous low-pass voltage.

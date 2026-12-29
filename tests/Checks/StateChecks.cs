@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using ReSidFp;
 
 namespace Checks;
@@ -7,9 +10,89 @@ internal static class StateChecks
 {
     internal static void Run()
     {
+        CheckBuffers();
         foreach (var model in Enum.GetValues<ChipModel>())
             foreach (var method in Enum.GetValues<SamplingMethod>())
                 RoundTrip(model, method);
+    }
+
+    private static void CheckBuffers()
+    {
+        var sid = Prepare(ChipModel.Csg8580, SamplingMethod.Resample);
+        if (sid.TrySetChipModel((ChipModel)9) || sid.TrySetCombinedWaveforms((CombinedWaveforms)9) ||
+            sid.TrySetSamplingParameters(985248, (SamplingMethod)9, 48000))
+            throw new InvalidOperationException("Accepted unknown reSIDfp configuration.");
+        byte[] image = new byte[sid.StateSize + 1];
+        image.AsSpan().Fill(0xcd);
+        int size = sid.SaveState(image);
+        if (size != 33384 || image[^1] != 0xcd || sid.SaveState(image.AsSpan(0, size - 1)) != 0 ||
+            sid.RestoreState(image.AsSpan(0, size - 1)) || sid.RestoreState(image.AsSpan(0, 615)))
+            throw new InvalidOperationException("Invalid snapshot length handling.");
+        byte[] before = (byte[])image.Clone();
+        foreach (int i in new[] { 4, 12, 16, 51, 159, 240, 258, 348, 384, 434, 480, 487, 503,
+            568, 588, 592, 596, 600, 616, size - 1 })
+        {
+            image[i] ^= 0xff;
+            if (i is 4 or 588 or 592 or 596 or 600) image[i + 3] |= 0x80;
+            if (i == 503) image[i] = 0x40; // Invalid op-amp lookup index.
+            try
+            {
+                sid.RestoreState(image);
+                throw new InvalidOperationException($"Accepted invalid state at {i}.");
+            }
+            catch (InvalidDataException) { }
+            sid.SaveState(image);
+            if (!image.AsSpan().SequenceEqual(before))
+                throw new InvalidOperationException("Invalid snapshot changed the active chip.");
+        }
+    }
+
+    internal static void CompareNative(string? oracle)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        int bytes = 0, samples = 0;
+        foreach (var model in Enum.GetValues<ChipModel>())
+        foreach (var method in Enum.GetValues<SamplingMethod>())
+        {
+            var source = Prepare(model, method);
+            var image = new byte[source.StateSize];
+            if (source.SaveState(image) != image.Length)
+                throw new InvalidOperationException("Incomplete native state.");
+            byte[] native = image;
+            byte[]? expected = null;
+            if (oracle != null)
+            {
+                var command = new StringBuilder($"K {(int)model} {(int)method} {Convert.ToHexString(image)}\n");
+                string[] lines = ReferenceChecks.ReferenceOutput(oracle, command).Split('\n');
+                native = Convert.FromHexString(lines[0]);
+                int mismatch = image.AsSpan().CommonPrefixLength(native);
+                if (mismatch != image.Length || native.Length != image.Length)
+                    throw new InvalidOperationException($"State mismatch {model}/{method} at byte {mismatch}. " +
+                        $"C++ {Convert.ToHexString(native.AsSpan(mismatch, Math.Min(8, native.Length - mismatch)))} " +
+                        $"C# {Convert.ToHexString(image.AsSpan(mismatch, Math.Min(8, image.Length - mismatch)))}");
+                expected = Convert.FromHexString(lines[1]);
+            }
+            var other = new Sid { NoiseLevel = 6 };
+            if (!other.RestoreState(native) || other.NoiseLevel != 6 || other.Peek(0x19) != 0x35 ||
+                other.Peek(0x1a) != 0xab || other.Peek(0) != 5 || other.Model != model)
+                throw new InvalidOperationException("Native state did not restore configuration.");
+            byte[] second = new byte[other.StateSize];
+            other.SaveState(second);
+            if (!native.AsSpan().SequenceEqual(second))
+                throw new InvalidOperationException($"Re-export mismatch {model}/{method}.");
+            var continuation = MemoryMarshal.AsBytes(Continue(other).AsSpan());
+            if (expected != null && !continuation.SequenceEqual(expected))
+                throw new InvalidOperationException($"Native continuation mismatch {model}/{method} at " +
+                    $"sample {continuation.CommonPrefixLength(expected) / 2}.");
+            hash.AppendData(native);
+            hash.AppendData(continuation);
+            bytes += native.Length;
+            samples += continuation.Length / 2;
+        }
+        string digest = Convert.ToHexString(hash.GetHashAndReset());
+        Console.WriteLine($"Native reSIDfp states: {bytes} bytes, {samples} continuation samples, {digest}");
+        if (digest != "B3E2B23E01389AF7724574F1F94DED59BD5819765ABAA95F2038A9DAF6232E7B")
+            throw new InvalidOperationException("Native save state fingerprint differs from the reference.");
     }
 
     private static Sid Prepare(ChipModel model, SamplingMethod method)
@@ -23,7 +106,7 @@ internal static class StateChecks
         };
         chip.SetSamplingParameters(985_248, method, 48_000);
         chip.SetPaddle(0x35, 0xab);
-        chip.Input(-9137);
+        chip.Input(65536 - 9137); // The native filters narrow int to int16_t.
         // Noise, synchronized pulse+saw and ring modulation through a resonant filter.
         chip.Write(0x01, 0xb7);
         chip.Write(0x04, 0x81);

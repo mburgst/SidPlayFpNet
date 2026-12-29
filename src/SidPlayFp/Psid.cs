@@ -100,7 +100,7 @@ internal static class Psid
             4 => (0x20, 0x60),
             5 => (0x20, 0xe0),
             6 => (0x100, 0x300),
-            _ => throw new InvalidDataException("Reserved SID address configuration.")
+            _ => throw new InvalidDataException("Reserved SID address configuration")
         };
 
         var chips = new SidChip[count];
@@ -119,9 +119,9 @@ internal static class Psid
                     address += 0x600;
             }
             if (address > 0xdfe0)
-                throw new InvalidDataException("SID count exceeds the generated SID addresses.");
+                throw new InvalidDataException("SID count exceeds the generated SID addresses");
             if (fmOpl && address >= 0xdf00)
-                throw new InvalidDataException("SID address overlaps the FM OPL range.");
+                throw new InvalidDataException("SID address overlaps the FM OPL range");
 
             chips[i] = new SidChip((ushort)address, model, ComputePanning(layout, mode, count, i));
         }

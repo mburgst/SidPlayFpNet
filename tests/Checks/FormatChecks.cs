@@ -119,6 +119,7 @@ internal static class FormatChecks
                 if (Images != null && tune.FileType is SidFileType.Mus or SidFileType.MusStr)
                     guestRam.Add((int)result.Position - 65536);
             }
+            CheckLoader(reference, directory, names);
             byte[] managed = result.ToArray();
             byte[] expected = reference == null ? managed : Native(reference, directory, names);
             string hash = Convert.ToHexString(SHA256.HashData(expected));
@@ -188,13 +189,125 @@ internal static class FormatChecks
         writer.Write(ram);
     }
 
-    private static byte[] Native(string reference, DirectoryInfo directory, List<string> names)
+    private static void CheckLoader(string? reference, DirectoryInfo directory, List<string> names)
+    {
+        var commands = new List<string> { "F", "Fdata/missing.sid" };
+        void Add(string name, byte[] data)
+        {
+            string path = "data/" + name;
+            File.WriteAllBytes(Path.Combine(directory.FullName, path), data);
+            commands.Add("F" + path);
+            commands.Add("M" + path);
+        }
+        foreach (var name in names.Where(name => !name.Contains("/petscii", StringComparison.Ordinal)))
+        {
+            commands.Add("F" + name);
+            commands.Add("M" + name);
+        }
+        Add("empty.sid", []);
+        Add("short.sid", "PSID"u8.ToArray());
+        Add("truncated.prg", [1]);
+        Add("bad.prg", new byte[65539]);
+        Add("v6.sid", PlayerFiles.Make(6));
+        Add("unknown.sid", PlayerFiles.Make(1, rsid: true));
+        Add("embedded.sid", PlayerFiles.Make(2, flags: 1));
+        Add("reloc.sid", PlayerFiles.Make(2, page: 0x10));
+        Add("address.sid", PlayerFiles.Make(3, rsid: true, load: 0xa000));
+        Add("basic.sid", PlayerFiles.Make(2, rsid: true, flags: 2));
+        byte[] invalid = PlayerFiles.Make(2, rsid: true);
+        invalid[8] = 1;
+        Add("invalid.sid", invalid);
+        byte[] reserved = PlayerFiles.Make(5);
+        reserved[122] = 0xf3;
+        Add("reserved.sid", reserved);
+        Add("table.sid", PlayerFiles.Make(5, flags: 0x400)[..130]);
+        Add("big.sid", new byte[66687]);
+        // Named files may include padding before a short payload. The memory
+        // API imposes a separate limit that this otherwise valid file exceeds.
+        byte[] padded = [.. PlayerFiles.Make(2)[..124], .. new byte[65535 - 124], .. PlayerFiles.Make(2)[124..]];
+        padded[6] = padded[7] = 0xff;
+        Add("padded.sid", padded);
+        Add("custom.mus", Mus(1));
+        File.WriteAllBytes(Path.Combine(directory.FullName, "data/custom.aux"), Mus(2));
+        commands.Add("Xdata/custom.mus");
+        commands.Add("Fdata/custom.mus");
+        commands.Add("F");
+
+        var loader = new SidTuneLoader();
+        using var result = new MemoryStream();
+        using var writer = new BinaryWriter(result, Encoding.Latin1, leaveOpen: true);
+        var offsets = new List<int>();
+        void Field(string? text)
+        {
+            writer.Write(text?.Length ?? -1);
+            if (text != null) writer.Write(Encoding.Latin1.GetBytes(text));
+        }
+        void Selection()
+        {
+            writer.Write(loader.CurrentSong);
+            writer.Write((int)loader.SongSpeed);
+            writer.Write((int)loader.ClockSpeed);
+        }
+        foreach (string command in commands)
+        {
+            offsets.Add((int)result.Position);
+            string path = Path.Combine(directory.FullName, command[1..]);
+            loader.SetFileNameExtensions(command[0] == 'X' ? [".aux"] : null);
+            bool ok = command[0] == 'M' ? loader.Read(File.ReadAllBytes(path))
+                : loader.Load(command.Length == 1 ? null : path);
+            if (ok != loader.Status) throw new InvalidOperationException("Inconsistent loader status.");
+            writer.Write(loader.Status ? 1 : 0);
+            Field(loader.StatusString);
+            var info = loader.GetInfo();
+            writer.Write(info != null ? 1 : 0);
+            if (info == null)
+            {
+                writer.Write(loader.SelectSong(1)); writer.Write(loader.PlaceInMemory([]) ? 1 : 0);
+                Field(loader.CreateMd5New()); Field(loader.CreateMd5());
+                if (!loader.C64Data.IsEmpty) throw new InvalidOperationException("Stale tune data after reset.");
+                continue;
+            }
+            Selection();
+            Field(info.DataFileName); Field(info.InfoFileName);
+            Field(loader.CreateMd5New()); Selection();
+            Field(loader.CreateMd5()); Selection();
+            foreach (int song in new[] { 1, 2, 33, 256, 257, 0 })
+            {
+                writer.Write(loader.SelectSong(song));
+                if (loader.GetInfo(song) != info) throw new InvalidOperationException("Song selection replaced the file.");
+                Selection();
+                writer.Write(info.GetSongLength(song));
+            }
+            foreach (int i in new[] { 0, 1, 2, 16 })
+            {
+                var chip = info.GetChip(i);
+                writer.Write((int)chip.Address); writer.Write((int)chip.Model); writer.Write((int)chip.Pan);
+                Field(info.GetInfoString(i)); Field(info.GetCommentString(i));
+            }
+        }
+        byte[] managed = result.ToArray();
+        byte[] expected = reference == null ? managed : Native(reference, directory, commands, loader: true);
+        string hash = Convert.ToHexString(SHA256.HashData(expected));
+        Console.WriteLine($"Tune loader: {commands.Count} commands, {expected.Length} bytes, {hash}");
+        if (!managed.AsSpan().SequenceEqual(expected))
+        {
+            int pos = managed.AsSpan().CommonPrefixLength(expected);
+            int index = offsets.FindLastIndex(p => p <= pos);
+            string Show(byte[] b) => Convert.ToHexString(b.AsSpan(pos, Math.Min(24, b.Length - pos)));
+            throw new InvalidOperationException($"{commands[index]} offset {pos - offsets[index]}, C# {Show(managed)}, C++ {Show(expected)}");
+        }
+        if (hash != "ED2600894566D0199A82E86A8FC4672E4EF73CEFBD1AD022120856DD11A060AC")
+            throw new InvalidOperationException("Loader reference changed.");
+    }
+
+    private static byte[] Native(string reference, DirectoryInfo directory, List<string> names, bool loader = false)
     {
         var start = new ProcessStartInfo(Path.GetFullPath(reference))
         {
             WorkingDirectory = directory.FullName, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
+        if (loader) start.ArgumentList.Add("--loader");
         using var p = Process.Start(start) ?? throw new InvalidOperationException("Unable to start C++ file loader.");
         using var result = new MemoryStream();
         var output = p.StandardOutput.BaseStream.CopyToAsync(result);

@@ -16,6 +16,13 @@ public sealed record PlaybackOptions
     public const int MaxPowerOnDelay = 0x1fff;
     public const int RandomPowerOnDelay = MaxPowerOnDelay + 1;
     public const int DefaultSampleRate = 48000;
+    /// <summary>SidConfig() defaults before choosing a builder. Use with a
+    /// Builder or Engine override to produce SID audio. Set a seed on the player
+    /// for repeatable comparisons with the native randomized startup delay.</summary>
+    public static PlaybackOptions NativeDefaults { get; } = new()
+    {
+        Engine = SidEngine.None, PowerOnDelay = RandomPowerOnDelay
+    };
     public int SampleRate { get; init; } = DefaultSampleRate;
     /// <summary>A supplied builder takes precedence over Engine. Its lifetime belongs to the caller.</summary>
     public SidBuilder? Builder { get; init; }

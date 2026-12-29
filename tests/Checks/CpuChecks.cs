@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using SidPlayFp;
 using SidPlayFp.C64;
 
 namespace Checks;
@@ -14,6 +15,7 @@ internal static class CpuChecks
     // SHA-256 of tools/cpu-reference.cpp stdout (UTF-8, LF), linked to the pinned C++ library.
     private const string Baseline = "E6C5B3B0616704F5412B5B8E10CE753FDEFA1B631658AD085DE808E4A45FFF98";
     private const string ArithmeticBaseline = "F695A60CA8A5AF7CF5A5074F9442BC23C42F20FA545637D035E6EEF0CB8CAFF5";
+    private const string RelocationBaseline = "D1E5A4474EEACAEF9A1F745775CB7DA898CBE119F26EE4E8C2C070722C124D5B";
 
     internal static void Run() => Run(null);
 
@@ -24,6 +26,8 @@ internal static class CpuChecks
         SelfJump();
         OpcodeTraces(reference);
         Arithmetic(reference);
+        Relocation(reference);
+        MemoryMap(reference);
     }
 
     private sealed class Fixture : ICpuBus
@@ -319,6 +323,117 @@ internal static class CpuChecks
         if (digest != ArithmeticBaseline)
             throw new InvalidOperationException($"6510 arithmetic differs from the native baseline: {digest}");
         Console.WriteLine($"6510: {index / 2} ADC/SBC/ARR results, {digest}");
+    }
+
+    private static void MemoryMap(string? reference)
+    {
+        byte[] basic = new byte[8192], chars = new byte[4096];
+        for (int i = 0; i < basic.Length; ++i) basic[i] = (byte)(i * 73 + 21);
+        for (int i = 0; i < chars.Length; ++i) chars[i] = (byte)(i * 83 + 17);
+        var machine = new C64Machine();
+        machine.InitMemory(new PlaybackOptions { Engine = SidEngine.None, BasicRom = basic, CharacterRom = chars });
+        using var output = new MemoryStream();
+        for (int i = 0; i < 65536; ++i) output.WriteByte(machine.Read((ushort)i));
+
+        machine.Write(0, 0x2f);
+        for (int bank = 0; bank < 8; ++bank)
+        {
+            machine.Write(1, (byte)(0x30 | bank));
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                output.WriteByte(machine.Read(0));
+                output.WriteByte(machine.Read(1));
+                for (int addr = 0xa000; addr <= 0xffff; ++addr)
+                {
+                    if (addr is >= 0xd000 and < 0xd400 or >= 0xdc00 and < 0xde00) continue;
+                    if (pass != 0) machine.Write((ushort)addr, (byte)(addr * 29 + bank * 19));
+                    byte value = machine.Read((ushort)addr);
+                    if (bank > 4 && addr is >= 0xd400 and < 0xd800)
+                        Equal(0xff, value, "null SID bank");
+                    output.WriteByte(value);
+                }
+            }
+        }
+        machine.SetBasic([]);
+        machine.SetChargen([]);
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            if (pass != 0) machine.InitMemory(new PlaybackOptions { Engine = SidEngine.None });
+            machine.Write(0, 0x2f);
+            machine.Write(1, 0x33);
+            for (int i = 0xa000; i < 0xc000; ++i) output.WriteByte(machine.Read((ushort)i));
+            for (int i = 0xd000; i < 0xe000; ++i) output.WriteByte(machine.Read((ushort)i));
+        }
+        byte[] actual = output.ToArray();
+        if (reference != null)
+        {
+            byte[] expected = NativeOutput(reference, "--memory");
+            Equal(expected.Length, actual.Length, "MMU capture size");
+            for (int i = 0; i < actual.Length; ++i)
+                if (expected[i] != actual[i]) Equal(expected[i], actual[i], $"MMU capture byte {i}");
+        }
+        string digest = Convert.ToHexString(SHA256.HashData(actual));
+        if (digest != "374C03520ACCAAB01D9B9E31FDAEF34B2C923B9EBAADE86823AC69D7B5610945")
+            throw new InvalidOperationException($"MMU differs from the native baseline: {digest}");
+        Console.WriteLine($"MMU: eight bank configurations, {actual.Length} bytes, {digest}");
+    }
+
+    private static void Relocation(string? reference)
+    {
+        using var output = new MemoryStream();
+        void Emit(byte[] image, int address)
+        {
+            Span<byte> text = Reloc65.Relocate(image, (ushort)address);
+            if (!image.AsSpan().Overlaps(text, out int start))
+                throw new InvalidOperationException("Expected an in-place o65 text segment.");
+            output.Write([(byte)start, (byte)(start >> 8), (byte)text.Length, (byte)(text.Length >> 8)]);
+            output.Write(image);
+        }
+
+        for (int page = 4; page <= 255; ++page)
+            Emit(PsidDriver.DriverObject.ToArray(), 256 * page - 10);
+
+        // The shipping driver has neither data relocations nor exports. Exercise
+        // both, with high-byte carries, long gaps, external and unmoved targets.
+        byte[] fixture = new byte[300];
+        ReadOnlySpan<byte> header = [1, 0, 0x6f, 0x36, 0x35, 0, 0, 0, 0x37, 0x80, 6, 1, 0, 4, 6, 0];
+        header.CopyTo(fixture);
+        ReadOnlySpan<byte> options = [3, 1, 2, 2, 3, 0];
+        options.CopyTo(fixture.AsSpan(26));
+        for (int i = 0; i < 268; ++i) fixture[32 + i] = (byte)(i * 29 + 187);
+        fixture = [
+            .. fixture, 1, 0, 0, 1,
+            1, 0x82, 2, 0x42, 0xfa, 1, 0x22, 1, 0x83, 2, 0x20, 0, 0, 255, 1, 0x22, 0,
+            1, 0x82, 2, 0x42, 1, 1, 0x22, 1, 0x45, 0xfa, 0,
+            2, 0, 115, 116, 97, 114, 116, 0, 2, 0xf0, 0xff, 100, 0, 3, 9, 4
+        ];
+        foreach (int address in new[] { 0, 1, 0x8037, 0x803d, 0xff00, 0xffff })
+            Emit(fixture.ToArray(), address);
+
+        byte[] actual = output.ToArray();
+        if (reference != null && !actual.AsSpan().SequenceEqual(NativeOutput(reference, "--reloc65")))
+            throw new InvalidOperationException("o65 objects differ from the C++ relocator.");
+        string digest = Convert.ToHexString(SHA256.HashData(actual));
+        if (digest != RelocationBaseline)
+            throw new InvalidOperationException($"o65 relocation differs from the native baseline: {digest}");
+        Console.WriteLine($"o65: 258 relocated objects, {actual.Length} bytes, {digest}");
+
+        // The native implementation assumes complete files. Reject truncated
+        // inputs and invalid offsets before any out-of-range access in C#.
+        for (int i = 0; i < fixture.Length; ++i)
+            Invalid(fixture[..i]);
+        foreach ((int index, byte value) in new (int, byte)[] { (0, 0), (7, 0x40), (7, 0x20), (10, 4), (319, 0x82) })
+        {
+            byte[] broken = fixture.ToArray();
+            broken[index] = value;
+            Invalid(broken);
+        }
+        static void Invalid(byte[] image)
+        {
+            try { Reloc65.Relocate(image, 0x400); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("Malformed o65 object accepted.");
+        }
     }
 
     private static byte[] NativeOutput(string path, string arguments)

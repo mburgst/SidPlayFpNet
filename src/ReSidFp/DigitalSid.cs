@@ -108,6 +108,26 @@ public sealed class DigitalSid
 
     public void SetPaddle(byte x, byte y) => (paddleX, paddleY) = (x, y);
 
+    internal void Transfer(NativeState state)
+    {
+        state.Field(0, ref busTtl);
+        state.Field(4, ref nextSync);
+        state.Field(32, ref bus);
+        state.Field(33, ref paddleX);
+        state.Field(34, ref paddleY);
+        if (state.Reading) NativeState.Require(nextSync > 0 && busTtl is >= 0 and <= 0xa2000);
+        for (int i = 0; i < 3; i++)
+        {
+            bool strong = waves[i].Transfer(state, i);
+            if (state.Reading)
+            {
+                if (i == 0) StrongPulseSaw = strong;
+                else NativeState.Require(strong == StrongPulseSaw);
+            }
+            envelopes[i].Transfer(state, i);
+        }
+    }
+
     /// <summary>Observe a register without driving the data bus.</summary>
     public byte Peek(int offset) => offset switch
     {

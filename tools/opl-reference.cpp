@@ -29,6 +29,7 @@ int main()
 #endif
     std::cin.tie(nullptr);
     std::unique_ptr<OPL, decltype(&OPL_delete)> owner(nullptr, OPL_delete);
+    std::unique_ptr<OPL_RateConv, decltype(&OPL_RateConv_delete)> conv(nullptr, OPL_RateConv_delete);
     std::vector<uint8_t> saved;
     int savedRate = 0, savedType = -1;
     char op;
@@ -48,6 +49,19 @@ int main()
         switch (op)
         {
             case 'N': break;
+            case 'Q': OPL_setQuality(chip, a); break;
+            case 'V':
+                if (a <= 0 || b <= 0 || c <= 0 || c > 8) return 10;
+                conv.reset(OPL_RateConv_new(a / 72.0, b, c));
+                OPL_RateConv_reset(conv.get());
+                break;
+            case 'Z': if (!conv) return 11; OPL_RateConv_reset(conv.get()); break;
+            case 'G':
+            case 'J':
+                if (!conv || a < 0 || a >= conv->ch) return 12;
+                if (op == 'G') value = uint16_t(OPL_RateConv_getData(conv.get(), a));
+                else OPL_RateConv_putData(conv.get(), a, int16_t(b));
+                break;
             case 'C': OPL_setChipType(chip, a); break;
             case 'W': OPL_writeReg(chip, a, b); break;
             case 'I': OPL_writeIO(chip, a, b); break;

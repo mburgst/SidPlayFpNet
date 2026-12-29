@@ -16,6 +16,7 @@ internal static class ReferenceChecks
 {
     internal static void Run(string? oracle)
     {
+        StateChecks.CompareNative(oracle);
         Check("waveform tables", Tables, oracle, "E97574D334369DCE0246D78E365B7D53AB13226A8ADCFCC0B612B72E0783677B");
         Check("digital SID reads", Registers, oracle, "2F70E42037F1B7476ED8A882B781B14CF2F04E7AF60A6FF2E2E465D8D85A51EE");
         Check("PSID/RSID headers", Headers, oracle, "F757F1080E75C6FFFE31E74A22751CF271E0B8DFB2A4359550ED6CBBC372B0A9");
@@ -50,7 +51,7 @@ internal static class ReferenceChecks
             throw new InvalidOperationException($"{name}: result differs from the pinned upstream baseline.");
     }
 
-    private static string ReferenceOutput(string path, StringBuilder commands)
+    internal static string ReferenceOutput(string path, StringBuilder commands)
     {
         var info = new ProcessStartInfo(Path.GetFullPath(path))
         {

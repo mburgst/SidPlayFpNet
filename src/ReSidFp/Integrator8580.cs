@@ -12,6 +12,13 @@ internal sealed class Integrator8580 : Integrator
     private ushort nVgt;
     private ushort nDac;
 
+    internal override void Transfer(NativeState state, int model, int stage)
+    {
+        base.Transfer(state, model, stage);
+        state.Field(524 + stage * 2, ref nVgt);
+        state.Field(528 + stage * 2, ref nDac);
+    }
+
     internal Integrator8580(FilterModelConfig8580 model)
     {
         this.model = model;

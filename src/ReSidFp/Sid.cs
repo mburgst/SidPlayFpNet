@@ -13,8 +13,9 @@ public enum CapsType { Pf2200, Pf470, Pf330 }
 /// One audio-capable SID. Configure the clock and output rate before calling Clock.
 /// Register offsets are relative to the SID base. Use one instance per chip.
 /// </summary>
-public sealed class Sid
+public sealed partial class Sid
 {
+    public const string UpstreamVersion = "1.3.1";
     private DigitalSid digital = new();
     private Filter6581 filter6581 = new();
     private Filter8580 filter8580 = new();
@@ -25,6 +26,8 @@ public sealed class Sid
     private Filter filter;
     private Resampler? resampler;
     private double frequency;
+    private double samplingFrequency;
+    private SamplingMethod method;
     private int scale;
     private Tuning tuning = new();
 
@@ -42,6 +45,8 @@ public sealed class Sid
     public Sid(ChipModel model = ChipModel.Csg8580)
     {
         filter = filter8580;
+        // The native constructor powers on as an 8580 before any model selection.
+        if (model == ChipModel.Mos6581) filter8580.Restart();
         Model = model;
         Reset();
     }
@@ -149,6 +154,24 @@ public sealed class Sid
         ? Math.Clamp(value, 0, 1)
         : throw new ArgumentOutOfRangeException(nameof(value));
 
+    [Obsolete("Use Capacitors6581 to choose from all three supported values.")]
+    public void EnableOld6581Caps(bool enabled) =>
+        Capacitors6581 = enabled ? CapsType.Pf2200 : CapsType.Pf470;
+
+    public bool TrySetChipModel(ChipModel model)
+    {
+        if (!Enum.IsDefined(model)) return false;
+        Model = model;
+        return true;
+    }
+
+    public bool TrySetCombinedWaveforms(CombinedWaveforms strength)
+    {
+        if (!Enum.IsDefined(strength)) return false;
+        WaveformStrength = strength;
+        return true;
+    }
+
     private void RebuildDac()
     {
         var env = new Dac(8);
@@ -180,6 +203,9 @@ public sealed class Sid
     public void SetPaddle(byte x, byte y) => digital.SetPaddle(x, y);
     public byte Peek(int offset) => digital.Peek(offset);
     public byte Read(int offset) => digital.Read(offset);
+
+    /// <summary>Like residfp::input(int), forward the low 16 bits as a signed sample.</summary>
+    public void Input(int value) => Input(unchecked((short)value));
 
     /// <summary>Set the external analog input until the next call.</summary>
     public void Input(short value)
@@ -224,6 +250,8 @@ public sealed class Sid
         tuning = source.tuning;
         scale = source.scale;
         frequency = source.frequency;
+        samplingFrequency = source.samplingFrequency;
+        method = source.method;
         digital = source.digital.Copy();
         filter6581 = (Filter6581)source.filter6581.Copy();
         filter8580 = (Filter8580)source.filter8580.Copy();
@@ -241,8 +269,17 @@ public sealed class Sid
         if (!double.IsFinite(clockFrequency) || clockFrequency <= 0)
             throw new ArgumentOutOfRangeException(nameof(clockFrequency));
         resampler = Resampler.Create(clockFrequency, method, samplingFrequency);
+        this.samplingFrequency = samplingFrequency;
+        this.method = method;
         frequency = clockFrequency;
         external.Configure(frequency, DcBlockerResistance);
+    }
+
+    public bool TrySetSamplingParameters(double clockFrequency, SamplingMethod method, double samplingFrequency)
+    {
+        try { SetSamplingParameters(clockFrequency, method, samplingFrequency); }
+        catch (ArgumentOutOfRangeException) { return false; }
+        return true;
     }
 
     /// <summary>Exact number of samples for the next block at the current fractional phase.</summary>

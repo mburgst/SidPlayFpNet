@@ -14,7 +14,8 @@ internal sealed class OplAdpcm
         internal int Start, Stop, Position, Fraction, Delta, Difference;
         internal int Current, Previous;
         internal int Status;
-        internal byte Control, Mode, Data;
+        internal byte Control, Mode, Data, Level;
+        internal ushort StartRegister, StopRegister;
         internal bool Playing;
         internal readonly int AddressMask => (Mode & 2) != 0 ? 0x1ffff : 0x7ffff;
     }
@@ -29,7 +30,11 @@ internal sealed class OplAdpcm
         data[..Math.Min(Capacity - start, data.Length)].CopyTo(memory[rom ? 1 : 0].AsSpan(start));
     }
 
-    internal void Write(int reg, byte value, ReadOnlySpan<byte> registers)
+    // Re-selecting Y8950 resets the decoder registers independently of the OPL.
+    private static int WriteByte(int word, int index, byte value) =>
+        index == 0 ? (word & 0xff00) | value : (word & 0xff) | (value << 8);
+
+    internal void Write(int reg, byte value)
     {
         ref var state = ref Decoder;
         int shift = (state.Mode & 3) == 0 ? 2 : 5;
@@ -50,11 +55,12 @@ internal sealed class OplAdpcm
                 break;
             case 8: state.Mode = value; break;
             case 9 or 10:
-                state.Start = (registers[9] | (registers[10] << 8)) << (shift + 1);
+                state.StartRegister = (ushort)WriteByte(state.StartRegister, reg - 9, value);
+                state.Start = state.StartRegister << (shift + 1);
                 break;
             case 11 or 12:
-                int last = registers[11] | (registers[12] << 8);
-                state.Stop = (((last + 1) << shift) - 1) << 1;
+                state.StopRegister = (ushort)WriteByte(state.StopRegister, reg - 11, value);
+                state.Stop = (((state.StopRegister + 1) << shift) - 1) << 1;
                 break;
             case 15:
                 state.Data = value;
@@ -65,12 +71,13 @@ internal sealed class OplAdpcm
                 }
                 break;
             case 16 or 17:
-                state.Delta = registers[16] | (registers[17] << 8);
+                state.Delta = WriteByte(state.Delta, reg - 16, value);
                 break;
+            case 18: state.Level = value; break;
         }
     }
 
-    internal short Calculate(int level)
+    internal short Calculate()
     {
         ref var state = ref Decoder;
         if (!state.Playing || (state.Control & 8) != 0) return 0;
@@ -99,6 +106,6 @@ internal sealed class OplAdpcm
                 short.MinValue, short.MaxValue);
             state.Difference = Math.Clamp((state.Difference * factor[value & 7]) >> 6, 127, 0x5fff);
         }
-        return (short)(((state.Current + state.Previous) * level) >> 13);
+        return (short)(((state.Current + state.Previous) * state.Level) >> 13);
     }
 }

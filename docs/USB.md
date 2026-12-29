@@ -1,4 +1,4 @@
-# USB hardware in 0.1.0-alpha.8
+# USB hardware in SidPlayFpNet
 
 Install the package for the target hardware. Both packages depend on the
 managed player and `SidPlayFpNet.SidUsb`. The latter contains the common USB

@@ -61,7 +61,7 @@ public sealed partial class SidTune
         // Preserve the allowance for both load-address words in MUS::mergeParts.
         const int freeSpace = 0xe000 - MusLoadAddress;
         if ((long)mus.Length + str.Length - 4 > freeSpace)
-            throw new InvalidDataException("Combined MUS and STR data exceed the player memory limit.");
+            throw new InvalidDataException("SIDTUNE ERROR: Total file size too large");
 
         var comments = new List<string>();
         int next = ReadMusComments(mus, end, comments);
@@ -70,7 +70,7 @@ public sealed partial class SidTune
         if (stereo)
         {
             if (!DetectMus(str, out int separateEnd))
-                throw new InvalidDataException("Invalid STR voice lengths or end markers.");
+                throw new InvalidDataException("SIDTUNE ERROR: 2nd file contains invalid data");
             ReadMusComments(str, separateEnd, comments);
         }
         else if (DetectMus(mus[next..], out int secondEnd))
