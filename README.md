@@ -1,5 +1,9 @@
 # SidPlayFpNet
 
+**[Preview releases](https://github.com/mburgst/SidPlayFpNet/releases)** · [Project page](https://mburgst.github.io/projects/sidplayfpnet/) · [All projects](https://mburgst.github.io/)
+
+[![SidPlayFpNet project artwork](https://mburgst.github.io/images/SidPlayFpNet.png)](https://mburgst.github.io/projects/sidplayfpnet/)
+
 [![Build and verify](https://github.com/mburgst/SidPlayFpNet/actions/workflows/checks.yml/badge.svg)](https://github.com/mburgst/SidPlayFpNet/actions/workflows/checks.yml)
 [Releases](https://github.com/mburgst/SidPlayFpNet/releases) · [Hardware](docs/USB.md) · [Firmware](docs/FIRMWARE.md) · [Compatibility tests](docs/UPSTREAM.md) · [Contributing](CONTRIBUTING.md)
 
@@ -408,3 +412,8 @@ software that includes these components.
 See [LICENSE](LICENSE), [component notices](NOTICE.md) and the
 [upstream source map](upstream.json). This is an independent project. Neither SidMe nor
 SidMixMe is required to build or use it.
+
+## Related projects
+
+- [SidMe](https://github.com/mburgst/SidMe) — Listen to the Commodore 64.
+- [SidMixMe](https://github.com/mburgst/SidMixMe) — Mix C64 music, voice by voice.
