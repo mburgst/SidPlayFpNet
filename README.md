@@ -6,7 +6,7 @@
 An independent C# port of [libsidplayfp 3.3.0](https://github.com/libsidplayfp/libsidplayfp/tree/v3.3.0)
 and [libresidfp 1.3.1](https://github.com/libsidplayfp/libresidfp/tree/v1.3.1) for .NET 10.
 
-**0.1.0-alpha.9** runs PSID, RSID, MUS/STR, PRG and PC64 programs on an emulated
+**0.1.0-alpha.10** runs PSID, RSID, MUS/STR, PRG and PC64 programs on an emulated
 C64 with reSIDfp or SIDLite and an optional FM Sound Expander. It produces signed
 16-bit mono or stereo PCM and reads local HVSC catalogues. The player supports
 live controls, shared SID builders and device transports. The public API is still
@@ -34,7 +34,7 @@ local directory. In your .NET 10 project, add the package you need from that
 directory. A software player needs only the SidPlayFp and ReSidFp packages.
 
 ```sh
-dotnet package add SidPlayFpNet.SidPlayFp --version 0.1.0-alpha.9 --source ./packages
+dotnet package add SidPlayFpNet.SidPlayFp --version 0.1.0-alpha.10 --source ./packages
 ```
 
 The packages are distributed through GitHub Releases. You can also use
